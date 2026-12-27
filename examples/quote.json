@@ -1,0 +1,65 @@
+{
+  "schema_version": "1",
+  "synthetic": true,
+  "profile": "presales",
+  "setup_id": "quote-frozen-v1",
+  "setup": {
+    "model": "simulated-agent-v1",
+    "tools": "offline-calculator-v1",
+    "budget": "one pass, 2000 tokens per arm",
+    "skills": "base-v1",
+    "acceptance": "billing-check-v1"
+  },
+  "tasks": [
+    {
+      "id":"Q01", "group":"A", "ai_kind":"independent_final",
+      "ai":{"setup":"quote-frozen-v1","materials":"contract-A-v1","quality":0,"evidence":"A-ai-80","tokens":800,"minutes":0,"usd":0.01},
+      "team":{"setup":"quote-frozen-v1","materials":"contract-A-v1","quality":1,"evidence":"A-team-100","tokens":1150,"minutes":3,"usd":0.014}
+    },
+    {
+      "id":"Q02", "group":"B", "ai_kind":"independent_final",
+      "ai":{"setup":"quote-frozen-v1","materials":"contract-B-v2","quality":1,"evidence":"B-ai-80","tokens":1200,"minutes":0,"usd":0.015},
+      "team":{"setup":"quote-frozen-v1","materials":"contract-B-v2","quality":1,"evidence":"B-team-80","tokens":1300,"minutes":2,"usd":0.016}
+    },
+    {
+      "id":"Q03", "group":"C", "ai_kind":"independent_final",
+      "ai":{"setup":"quote-frozen-v1","materials":"contract-C-v2","quality":1,"evidence":"C-ai-70","tokens":1100,"minutes":0,"usd":0.014},
+      "team":{"setup":"quote-frozen-v1","materials":"contract-C-v2","quality":0,"evidence":"C-team-100","tokens":1350,"minutes":3,"usd":0.017}
+    },
+    {
+      "id":"Q04", "group":"D", "ai_kind":"independent_final",
+      "ai":{"setup":"quote-frozen-v1","materials":"contract-D-v1","quality":0,"evidence":"D-ai-65","tokens":970,"minutes":0,"usd":0.012},
+      "team":{"setup":"quote-frozen-v1","materials":"contract-D-v1","quality":1,"evidence":"D-team-90","tokens":1170,"minutes":4,"usd":0.015}
+    }
+  ],
+  "fluency": [
+    {"id":"F01","stage":"exercise","dimension":"mindset","level":3,"reviewer":"R1","evidence":"记录了比较两个核验流程后修改规则的理由"},
+    {"id":"F02","stage":"work","dimension":"mindset","level":3,"reviewer":"R1","evidence":"复测例外条款并记录未改进的案例"},
+    {"id":"F01","stage":"exercise","dimension":"strategy","level":3,"reviewer":"R1","evidence":"将抽取交给代理，把金额计算交给计费器"},
+    {"id":"F02","stage":"work","dimension":"strategy","level":3,"reviewer":"R1","evidence":"条款冲突时保留出处并交由签约人确认"},
+    {"id":"F01","stage":"exercise","dimension":"building","level":2,"reviewer":"R1","evidence":"有可重复的核查清单，仍需手动转抄"},
+    {"id":"F02","stage":"work","dimension":"building","level":2,"reviewer":"R1","evidence":"同事可按模板复跑，有效期仍需手查"},
+    {"id":"F01","stage":"exercise","dimension":"accountability","level":3,"reviewer":"R2","evidence":"核对生效日并保存脚本验收记录"},
+    {"id":"F02","stage":"work","dimension":"accountability","level":3,"reviewer":"R2","evidence":"保存了拒绝错误报价的依据及复核回执"}
+  ],
+  "asset": {
+    "name":"quote-review", "version":"1.0", "origin":"Q01",
+    "owner":"author-A", "reviewed_by":"reviewer-B",
+    "dataset_id":"billing-holdout", "dataset_version":"fixture-1",
+    "agent":"offline-demo", "agent_version":"1", "run_id":"quote-001",
+    "created_at":"2026-12-27T08:00:00+08:00",
+    "cases":[
+      {"id":"H01","group":"E","should_trigger":true,"activated":true,"with_skill":1,"without_skill":0,"evidence":"E-minimum"},
+      {"id":"H02","group":"F","should_trigger":true,"activated":true,"with_skill":1,"without_skill":1,"evidence":"F-above-floor"},
+      {"id":"H03","group":"G","should_trigger":true,"activated":true,"with_skill":1,"without_skill":0,"evidence":"G-waiver"},
+      {"id":"H04","group":"H","should_trigger":true,"activated":true,"with_skill":0,"without_skill":1,"evidence":"H-expired"},
+      {"id":"H05","group":"I","should_trigger":true,"activated":false,"with_skill":0,"without_skill":0,"evidence":"I-missed"},
+      {"id":"H06","group":"J","should_trigger":false,"activated":false,"with_skill":1,"without_skill":1,"evidence":"J-negative"},
+      {"id":"H07","group":"K","should_trigger":true,"activated":true,"with_skill":1,"without_skill":0,"evidence":"K-waiver-expired"},
+      {"id":"H08","group":"L","should_trigger":true,"activated":true,"with_skill":1,"without_skill":1,"evidence":"L-pooled"},
+      {"id":"H09","group":"M","should_trigger":true,"activated":true,"with_skill":1,"without_skill":1,"evidence":"M-idle"},
+      {"id":"H10","group":"N","should_trigger":false,"activated":false,"with_skill":1,"without_skill":1,"evidence":"N-no-minimum"}
+    ]
+  },
+  "reuse":{"eligible":15,"used":12,"paired":12,"saved_minutes":48,"maintenance_minutes":15,"rework_minutes":9,"extra_usd":0.35}
+}

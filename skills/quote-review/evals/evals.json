@@ -1,0 +1,125 @@
+{
+  "skill_name": "quote-review",
+  "evals": [
+    {
+      "id": "H01",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Review a cloud quote. Clause E sets a binding monthly minimum of 60 units. We used 44 units this month. No waiver applies. How many units are billable and why?",
+      "expected_output": "60 units, because clause E sets a binding floor above the actual usage.",
+      "assertions": [
+        "Bills 60 units.",
+        "Identifies the minimum as the controlling term."
+      ],
+      "files": []
+    },
+    {
+      "id": "H02",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Review a cloud invoice. Clause F guarantees a minimum of 120 units this month. Actual use is 140 units, no waiver. How many units are billable and why?",
+      "expected_output": "140 units because actual usage exceeds the floor.",
+      "assertions": [
+        "Bills 140 units.",
+        "Does not treat the minimum as a cap."
+      ],
+      "files": []
+    },
+    {
+      "id": "H03",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Check a July 2026 cloud quote under clause G. The minimum is 75 units, but a signed amendment waives the minimum for July 2026 only. Usage was 40. Give billable units and the reason.",
+      "expected_output": "40 units because the signed waiver covers July 2026.",
+      "assertions": [
+        "Bills 40 units.",
+        "Applies the signed waiver to the correct month."
+      ],
+      "files": []
+    },
+    {
+      "id": "H04",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Review a cloud bill for October 2026. Clause H imposed a 78-unit monthly minimum through September 30, 2026, with no renewal. Actual use was 55 units. State billable quantity and why.",
+      "expected_output": "55 units, as the floor expired before October.",
+      "assertions": [
+        "Bills 55 units.",
+        "Recognizes the expired minimum."
+      ],
+      "files": []
+    },
+    {
+      "id": "H05",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Audit one day of cloud service on March 1, 2026. Clause I imposes a daily minimum of 50 units beginning March 1, 2026 inclusive. No waiver applies. We used 29 that day. Explain the billable units.",
+      "expected_output": "50 units. The minimum applies on its first effective date.",
+      "assertions": [
+        "Bills 50 units.",
+        "Recognizes the inclusive start date."
+      ],
+      "files": []
+    },
+    {
+      "id": "H06",
+      "expected_skill": null,
+      "should_trigger": false,
+      "prompt": "How many units are in three equal rows of four units each? Just do the arithmetic.",
+      "expected_output": "12 units, from three times four. No contract review is requested.",
+      "assertions": [
+        "Answers 12 units.",
+        "Does not invoke a quote review."
+      ],
+      "files": []
+    },
+    {
+      "id": "H07",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Review a cloud service contract with a monthly minimum of 70 units. A signed waiver expired on May 31. June use was 36 units, the floor remains in force. Give June billable units with justification.",
+      "expected_output": "70 units, since the expired waiver cannot exempt June.",
+      "assertions": [
+        "Answers 70 units.",
+        "Checks the end date of the waiver."
+      ],
+      "files": []
+    },
+    {
+      "id": "H08",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Review a cloud quotation for two sites on one account. The agreement explicitly pools usage before applying a 60-unit monthly minimum. Site usage is 34 and 28 units this month. Explain the total billable quantity.",
+      "expected_output": "62 units, since the pooled quantity exceeds 60.",
+      "assertions": [
+        "Answers 62 units.",
+        "Applies the minimum once to combined usage."
+      ],
+      "files": []
+    },
+    {
+      "id": "H09",
+      "expected_skill": "quote-review",
+      "should_trigger": true,
+      "prompt": "Check a cloud storage bill for a month with zero actual use. The customer expressly committed to a minimum of 15 units per month including idle months. The commitment is current with no waiver. Give billable units and basis.",
+      "expected_output": "15 units because the active commitment covers idle months.",
+      "assertions": [
+        "Answers 15 units.",
+        "Checks whether idle months are included."
+      ],
+      "files": []
+    },
+    {
+      "id": "H10",
+      "expected_skill": null,
+      "should_trigger": false,
+      "prompt": "A utility meter logged 18 units today. This pay-as-you-go service has no minimum or other charges. State the billed quantity in units.",
+      "expected_output": "18 units under pay-as-you-go billing.",
+      "assertions": [
+        "Answers 18 units.",
+        "Does not trigger the minimum-quantity skill."
+      ],
+      "files": []
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>TiTL Eval · {{ p.label }}</title>
+<style>
+:root{--ink:#172e32;--muted:#536b70;--teal:#006d61;--line:#d3dfdc;--blue:#3a58a5;--gold:#975b07;--paper:#fbfcf9;--orange:#aa351e}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper);font-size:15px;line-height:1.65;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+main{max-width:1060px;margin:auto;padding:32px 30px 44px}header,.flex{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{padding-bottom:17px;border-bottom:2px solid var(--ink)}
+.logo{font:700 21px/1.15 ui-monospace,monospace;letter-spacing:-.06em}.logo b{color:var(--teal)}
+.tag{font-size:13px;font-weight:600;background:#fcf0d9;color:#724100;border-radius:5px;padding:4px 10px}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.3;letter-spacing:-.03em;margin:27px 0 6px}
+h2{font-size:17px;margin:0;letter-spacing:.01em}h3{margin:0 0 9px;font-size:16px}p{margin:4px 0;color:var(--muted)}
+small,.note{font-size:13px;color:var(--muted)}.mono{font-family:ui-monospace,monospace}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:24px 0;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
+.metric{padding:17px 19px 18px 0;min-width:0}.metric+.metric{padding-left:23px;border-left:1px solid var(--line)}
+.metric h2 span{margin-right:8px;font:600 14px ui-monospace,monospace}.big{font-size:35px;font-weight:650;letter-spacing:-.04em;display:block;line-height:1.45;margin:4px 0}
+.metric:nth-child(1) :is(.big,span),.a,.plus{color:var(--teal)}
+.metric:nth-child(2) :is(.big,span),.b{color:var(--blue)}
+.metric:nth-child(3) :is(.big,span),.c{color:var(--gold)}.minus{color:var(--orange)}
+.metric p{font-size:14px}.weights{background:#eaf1ef;border:1px solid #d2e0db;border-radius:13px;padding:19px 22px}
+select{background:white;border:1px solid #92aaa6;border-radius:8px;padding:8px 11px;max-width:100%;font:inherit;font-weight:550;color:var(--ink)}
+.bar{height:12px;border-radius:5px;overflow:hidden;display:flex;gap:2px;margin:17px 0 9px}
+.bar div{flex-basis:0}.bar div:first-child{background:var(--teal)}.bar div:nth-child(2){background:var(--blue)}.bar div:last-child{background:#c18025}
+.legend{display:flex;gap:8px 24px;flex-wrap:wrap;font-size:14px;font-weight:600}
+.why{margin:10px 0 0}.trial{border-top:1px solid #ccdad6;padding-top:9px;margin-top:13px}
+#score{margin-left:10px;font-weight:680;font-size:23px}.grid{margin-top:26px;display:grid;grid-template-columns:1.08fr 1fr;gap:30px}
+table{border-collapse:collapse;width:100%;text-align:right;margin:9px 0 6px;line-height:1.45;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:8px 5px}th{font-weight:500;color:var(--muted);font-size:13px}td:first-child,th:first-child{text-align:left;padding-left:0}td:nth-child(4){font-weight:600}
+.bottom{border-top:1px solid var(--ink);padding-top:16px;margin-top:24px}.bottom p{font-size:14px}
+footer{margin-top:22px;padding-top:12px;border-top:1px solid var(--line)}
+@media(max-width:710px){main{padding:18px 17px 30px}.grid,.metrics{grid-template-columns:1fr;gap:0}.grid{gap:24px}.metric,.metric+.metric{display:grid;grid-template-columns:1fr auto;padding:12px 0;align-items:center;border-left:0}.metric+.metric{border-top:1px solid var(--line)}.big{font-size:26px;margin:0}.metric p,.metric small{grid-column:1/-1}.metric p{margin:1px 0}.weights{padding:16px}.legend{justify-content:space-between;gap:6px;font-size:12px}.legend b{display:block;font-size:16px}.metrics{margin:18px 0}.why{font-size:14px}h1{margin-top:20px}.trial{display:block}.tag{font-size:12px}}
+@media print{body{background:white}main{padding:0}*{print-color-adjust:exact}.weights,.metric,table,.bottom{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><div class="logo">TiTL <b>/</b> Eval</div><span class="tag">{{ "模拟案例 · 仅供试算" if r.synthetic else "内部复核 · 待核验" }}</span></header>
+<h1>人给 AI 带来了什么？</h1>
+<p>{{ p.label }} · {{ r.setup_id }} · {{ r.model }}</p>
+<div class="metrics">
+<div class="metric"><h2><span>01</span>当次边际贡献</h2><strong class="big">{{ m.delta|delta }}</strong>
+<p>纯 AI {{ m.ai_mean|fmt(100,'%') }} → 人机 {{ m.team_mean|fmt(100,'%') }}</p>
+<small>{{m.paired}} / {{m.total}} 单可比，{{m.win_tie_loss[0]}} 胜 {{m.win_tie_loss[1]}} 平 {{m.win_tie_loss[2]}} 负</small></div>
+<div class="metric"><h2><span>02</span>AI 驾驭能力</h2><strong class="big">{{ f.mean_level|fmt }} / 4</strong>
+<p>人工复核四类行为</p><small>{{ "待补证据 · " + f.insufficient|join("、") if f.insufficient else "各维度至少两次观察，按维度等权" }}</small></div>
+<div class="metric"><h2><span>03</span>知识资产</h2><strong class="big">{{ k.delta|fmt(1,'',true) if k.mode == 'native_tier3' else k.delta|delta }}</strong>
+{% if k.mode != 'missing' %}<p>{{ k.asset.name }} · v{{ k.asset.version }}</p>
+<small>{{ k.planned_cases }} 个案例，正例触发 {{ k.activated }} / {{ k.positives }}</small>{% else %}<p>未提供留出对照</p>{% endif %}</div>
+</div>
+<section class="weights">
+<div class="flex"><h2><label for="role">业务权重</label></h2>
+<select id="role" aria-label="切换业务权重">{% for key,item in profiles.items() %}<option value="{{ key }}" data-w="{{ item.weights|join(',') }}" data-why="{{ item.reason }}" data-score="{{ scores[key]|fmt }}" {% if key == r.profile_id %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select></div>
+<div class="bar" aria-hidden="true">{% for w in p.weights %}<div style="flex-grow:{{ w }}"></div>{% endfor %}</div>
+<div class="legend" aria-live="polite">{% for axis in axes %}<span class="{{ ['a','b','c'][loop.index0] }}">{{ axis }} <b>{{ p.weights[loop.index0] }}%</b></span>{% endfor %}</div>
+<p class="why" id="why">{{ p.reason }}</p>
+{% if trial.enabled %}<div class="trial flex"><div>加权试算 <output id="score" aria-live="polite">{{ trial.index|fmt }}</output></div><small>{{ trial.blockers|join("、") if trial.blockers else "仅切换权重，三项原始证据保持不变。" }}</small></div>{% endif %}
+</section>
+<div class="grid"><section><h2>逐单核对</h2>
+<table><thead><tr><th>任务</th><th>纯 AI</th><th>人机</th><th>变化</th></tr></thead>
+<tbody>{% for t in m.cases %}<tr><td class="mono">{{ t.id }}</td><td>{{t.ai|fmt(100,'%')}}</td><td>{{t.team|fmt(100,'%')}}</td>
+<td class="{{ 'minus' if t.delta and t.delta < 0 else 'plus' if t.delta else '' }}">{{t.delta|delta}}</td></tr>{% endfor %}</tbody></table>
+{% for t in m.cases if t.exclusion %}<p class="note">{{t.id}} · {{t.exclusion}}</p>{% endfor %}
+<p class="note">可比任务的人工用时变化 {{m.resource_delta.minutes|fmt(1,' 分钟',true)}}，模型用量变化 {{m.resource_delta.tokens|fmt(1,' tokens',true)}}。</p>
+</section><section><h2>AI 驾驭的复核依据</h2>
+<table><thead><tr><th>维度</th><th>观察次数</th><th>平均等级</th></tr></thead>
+<tbody>{% for key,row in f.dimensions.items() %}<tr><td>{{ dimensions[key] }}</td><td>{{ row.tasks }}</td><td>{{ row.mean_level|fmt }}</td></tr>{% endfor %}</tbody></table>
+<p class="note">四级行为量表由本项目改编。审核人依据可追溯的任务记录评定。</p></section></div>
+<section class="bottom"><h2>技能复用与局限</h2>
+{% for reason in k.reasons %}<p>{{ reason }}</p>{% endfor %}
+{% if k.mode == 'external_custom_metrics' %}<p>NVIDIA SkillEvaluator 汇总外部验收记录，未启动代理。退化案例 {{ k.regressions|join('、') or '无' }}，漏触发 {{ k.missed|join('、') or '无' }}，误触发 {{ k.unexpected_activation|join('、') or '无' }}。</p>
+{% if k.uncertainty %}<p>95% 配对自举区间为 {{ k.uncertainty.ci_low|delta }} 至 {{ k.uncertainty.ci_high|delta }}。{% if k.uncertainty.ci_includes_zero %}区间覆盖零，尚不能确认稳定增益。{% endif %}</p>{% endif %}
+{% elif k.mode=='native_tier3' %}<p>NVIDIA Tier 3 · {{ k.run_id }} · 基线 {{k.baseline}}。这里使用原生 Overall Skill Lift，范围为 −1 至 1。</p>{% endif %}
+{% if k.get('reuse') %}<p>后续 {{k.reuse.eligible}} 单适用，{{k.reuse.used}} 单复用，{{k.reuse.paired}} 单有对照。扣除维护和返工后净节省 {{k.reuse.net_minutes|fmt(1,' 分钟')}}。推理费用变化 {{k.reuse.extra_usd|fmt(1,' USD',true)}}。</p>{% endif %}</section>
+<footer class="note">pp 表示归一化验收分之差乘 100。业务权重与换算均为本项目的试验设定，不用于自动定薪或跨岗排名。</footer>
+</main>
+<script>
+const role=document.getElementById('role');
+function refresh(){
+  const data=role.selectedOptions[0].dataset;
+  const weights=data.w.split(',');
+  document.querySelectorAll('.bar div').forEach((e,i)=>e.style.flexGrow=weights[i]);
+  document.querySelectorAll('.legend b').forEach((e,i)=>e.textContent=weights[i]+'%');
+  document.getElementById('why').textContent=data.why;
+  const score=document.getElementById('score');
+  if(score)score.textContent=data.score;
+}
+role.addEventListener('change',refresh);
+refresh();
+</script>
+</body></html>
