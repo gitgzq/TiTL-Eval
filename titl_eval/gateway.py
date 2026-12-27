@@ -1,0 +1,254 @@
+"""A post-session worker for company gateways. No inference without explicit opt-in."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .evaluate import marginal
+from .hva_core import validate_dialogue
+from .models import EvaluationUsage, Review, read_json
+from .signals import CF, HVA, jobs, provenance, summarize_hva, validate
+
+
+def plan(session, work):
+    import tiktoken
+
+    codec = tiktoken.get_encoding("o200k_base")
+
+    def size(messages):
+        return sum(len(codec.encode_ordinary(m["content"])) for m in messages)
+
+    original = size(session["messages"])
+    breakdown = {}
+    for job in work:
+        info = breakdown.setdefault(
+            job.engine,
+            {
+                **provenance(job.engine),
+                "requests": 0,
+                "input_text_tokens": 0,
+                "output_allowance": 0,
+            },
+        )
+        info["requests"] += 1
+        info["input_text_tokens"] += size(job.messages)
+        info["output_allowance"] += job.max_tokens
+        if job.engine == CF:
+            info["coverage"] = job.context
+    inputs = sum(b["input_text_tokens"] for b in breakdown.values())
+    outputs = sum(b["output_allowance"] for b in breakdown.values())
+    return {
+        "tokenizer": "o200k_base",
+        "original_tokens": original,
+        "engines": breakdown,
+        "input_text_tokens": inputs,
+        "input_pct": round(100 * inputs / original, 3),
+        "estimated_reservation": inputs + outputs,
+    }
+
+
+def settings():
+    base = os.environ.get("TITL_BASE_URL", "").rstrip("/")
+    key = os.environ.get("TITL_API_KEY", "")
+    model = os.environ.get("TITL_MODEL", "")
+    url = urlsplit(base)
+    local = url.hostname in {"127.0.0.1", "::1", "localhost"}
+    if (
+        not model.strip()
+        or not key.strip()
+        or not url.hostname
+        or url.username is not None
+        or url.query
+        or url.fragment
+        or "\\" in base
+        or not (url.scheme == "https" or (local and url.scheme == "http"))
+    ):
+        raise ValueError("Set TITL_BASE_URL (HTTPS or loopback), TITL_API_KEY and TITL_MODEL")
+    return base + "/chat/completions", key, model
+
+
+def usage_of(body):
+    u = body.get("usage")
+    if not isinstance(u, dict):
+        return None
+    a, b = u.get("prompt_tokens"), u.get("completion_tokens")
+    if any(type(x) is not int or x < 0 for x in (a, b)) or a == 0:
+        return None
+    total = u.get("total_tokens", a + b)
+    if type(total) is not int or total < a + b:
+        return None
+    return {"input": a, "output": b, "total": total}
+
+
+def request(client, cfg, job):
+    import httpx
+
+    url, key, model = cfg
+    row = {"engine": job.engine, "status": "request_failed", "usage": None}
+    if job.engine == HVA:
+        row["message_id"] = job.context["target_message_id"]
+    try:
+        response = client.post(
+            url,
+            headers={"Authorization": "Bearer " + key},
+            json={
+                "model": model,
+                "messages": job.messages,
+                "temperature": 0,
+                "response_format": {"type": "json_object"},
+                "max_tokens": job.max_tokens,
+            },
+        )
+        response.raise_for_status()
+        body = response.json()
+        if not isinstance(body, dict):
+            return row
+        row["usage"] = usage_of(body)
+        row["model"] = body.get("model", model)
+        row["status"] = "invalid_result"
+        choice = body["choices"][0]
+        if choice.get("finish_reason") not in (None, "stop"):
+            return row
+        content = choice["message"]["content"]
+        row.update(validate(job, json.loads(content)))
+        row["status"] = "ok"
+    except (
+        httpx.HTTPError,
+        ValueError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        TypeError,
+        RecursionError,
+    ):
+        # Never copy a provider body, gateway URL, key or stack trace into the report.
+        pass
+    return row
+
+
+def with_outcome(sid, review):
+    if review is None:
+        return {"id": sid, "delta": None, "exclusion": "未提供独立验收记录"}
+    cases = marginal(review)["cases"]
+    case = next((x for x in cases if x["id"] == sid), None)
+    if case is None:
+        raise ValueError("Session ID missing from the review")
+    return {**case, "synthetic": review.synthetic, "setup_id": review.setup_id}
+
+
+def analyze(
+    session,
+    *,
+    engine="both",
+    run=False,
+    budget_tokens=None,
+    sample_pct=100,
+    review: Review | None = None,
+):
+    """Call once for a completed, deduplicated, de-identified session. Returns JSON data."""
+    if not 0 <= sample_pct <= 100 or (budget_tokens is not None and budget_tokens < 0):
+        raise ValueError("Invalid sample rate or budget")
+    if engine not in ("both", HVA, CF):
+        raise ValueError("Unknown evaluator")
+    session = validate_dialogue(session)
+    if not any(m["role"] == "user" and m["content"].strip() for m in session["messages"]):
+        raise ValueError("The session has no user text")
+    sid = session["id"]
+    report = {
+        "schema_version": "titl/signals/v1",
+        "session_id": sid,
+        "review_required": True,
+        "marginal": with_outcome(sid, review),
+        "plan": None,
+        "sample_pct": sample_pct,
+        "status": "preview",
+        "attempted_requests": 0,
+        "evaluation_usage": None,
+    }
+    # Stable at task level across workers. IDs must be assigned upstream, not by the judge.
+    bucket = int.from_bytes(hashlib.sha256(sid.encode()).digest()[:8], "big")
+    if bucket >= (2**64) * sample_pct / 100:
+        report["status"] = "not_sampled"
+        return report
+    work = list(jobs(session, engine))
+    estimate = report["plan"] = plan(session, work)
+    if budget_tokens is not None and estimate["estimated_reservation"] > budget_tokens:
+        report["status"] = "over_budget"
+        return report
+    if not run:
+        return report
+
+    import httpx
+
+    cfg = settings()
+    report["requested_model"] = cfg[2]
+    rows = []
+    with httpx.Client(timeout=120, trust_env=False, follow_redirects=False) as client:
+        for job in work:
+            row = request(client, cfg, job)
+            rows.append(row)
+            if job.engine == CF:
+                report[CF] = row
+            # Stop after transport/API failure; the next prefix may be even larger.
+            if row["status"] == "request_failed":
+                break
+    report["attempted_requests"] = len(rows)
+    attempts = list(rows)
+    for job in work[len(rows) :]:
+        rows.append(
+            {
+                "engine": job.engine,
+                "message_id": job.context["target_message_id"],
+                "status": "not_attempted",
+                "usage": None,
+            }
+        )
+    if engine != CF:
+        report[HVA] = summarize_hva([r for r in rows if r["engine"] == HVA])
+    report["status"] = "ok" if all(r["status"] == "ok" for r in rows) else "incomplete"
+    if all(r["usage"] is not None for r in attempts):
+        total = sum(r["usage"]["total"] for r in attempts)
+        report["evaluation_usage"] = EvaluationUsage(
+            source="measured",
+            original_tokens=estimate["original_tokens"],
+            baseline_tokens=0,
+            extraction_tokens=total,
+            review_tokens=0,
+            other_tokens=0,
+        ).summary()
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description="TiTL Eval · 会话评价，默认仅估算")
+    parser.add_argument("session", type=Path, help="去标识会话 JSON")
+    parser.add_argument("--review", type=Path, help="可选的既有独立验收 JSON，按任务 ID 匹配")
+    parser.add_argument("--engine", choices=["both", HVA, CF], default="both")
+    parser.add_argument(
+        "--sample-pct", type=float, default=100, help="按任务 ID 稳定抽样，0 到 100"
+    )
+    parser.add_argument("--budget-tokens", type=int, help="预估输入及输出配额合计超出就跳过")
+    parser.add_argument("--run", action="store_true", help="向配置的内部模型网关发送评价请求")
+    args = parser.parse_args()
+    try:
+        result = analyze(
+            read_json(args.session),
+            engine=args.engine,
+            run=args.run,
+            budget_tokens=args.budget_tokens,
+            sample_pct=args.sample_pct,
+            review=Review.model_validate(read_json(args.review)) if args.review else None,
+        )
+    except ImportError:
+        parser.error("请安装可选依赖 pip install '.[gateway]'")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+    return 2 if result["status"] == "incomplete" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
