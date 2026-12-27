@@ -1,5 +1,5 @@
 {
-  "schema_version": "1",
+  "schema_version": "2",
   "synthetic": true,
   "profile": "presales",
   "setup_id": "quote-frozen-v1",
@@ -41,25 +41,5 @@
     {"id":"F02","stage":"work","dimension":"building","level":2,"reviewer":"R1","evidence":"同事可按模板复跑，有效期仍需手查"},
     {"id":"F01","stage":"exercise","dimension":"accountability","level":3,"reviewer":"R2","evidence":"核对生效日并保存脚本验收记录"},
     {"id":"F02","stage":"work","dimension":"accountability","level":3,"reviewer":"R2","evidence":"保存了拒绝错误报价的依据及复核回执"}
-  ],
-  "asset": {
-    "name":"quote-review", "version":"1.0", "origin":"Q01",
-    "owner":"author-A", "reviewed_by":"reviewer-B",
-    "dataset_id":"billing-holdout", "dataset_version":"fixture-1",
-    "agent":"offline-demo", "agent_version":"1", "run_id":"quote-001",
-    "created_at":"2026-12-27T08:00:00+08:00",
-    "cases":[
-      {"id":"H01","group":"E","should_trigger":true,"activated":true,"with_skill":1,"without_skill":0,"evidence":"E-minimum"},
-      {"id":"H02","group":"F","should_trigger":true,"activated":true,"with_skill":1,"without_skill":1,"evidence":"F-above-floor"},
-      {"id":"H03","group":"G","should_trigger":true,"activated":true,"with_skill":1,"without_skill":0,"evidence":"G-waiver"},
-      {"id":"H04","group":"H","should_trigger":true,"activated":true,"with_skill":0,"without_skill":1,"evidence":"H-expired"},
-      {"id":"H05","group":"I","should_trigger":true,"activated":false,"with_skill":0,"without_skill":0,"evidence":"I-missed"},
-      {"id":"H06","group":"J","should_trigger":false,"activated":false,"with_skill":1,"without_skill":1,"evidence":"J-negative"},
-      {"id":"H07","group":"K","should_trigger":true,"activated":true,"with_skill":1,"without_skill":0,"evidence":"K-waiver-expired"},
-      {"id":"H08","group":"L","should_trigger":true,"activated":true,"with_skill":1,"without_skill":1,"evidence":"L-pooled"},
-      {"id":"H09","group":"M","should_trigger":true,"activated":true,"with_skill":1,"without_skill":1,"evidence":"M-idle"},
-      {"id":"H10","group":"N","should_trigger":false,"activated":false,"with_skill":1,"without_skill":1,"evidence":"N-no-minimum"}
-    ]
-  },
-  "reuse":{"eligible":15,"used":12,"paired":12,"saved_minutes":48,"maintenance_minutes":15,"rework_minutes":9,"extra_usd":0.35}
+  ]
 }
