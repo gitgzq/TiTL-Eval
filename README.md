@@ -1,10 +1,72 @@
 # TiTL Eval
 
-**当次介入是否改善交付？换一项任务还能否用好 AI？** 版本 0.2 分别统计当次边际贡献与 AI 驾驭能力。两项都报证据覆盖，缺失项保留「未测」。业务加权仅供试算。
+**人的介入使交付结果改善了多少？工作中体现了哪些 AI 协作行为？** 版本 0.3 新增 HVA 和 CodeFluent 会话分析。独立验收差仍是当次边际贡献的依据。行为信号可供复核，缺失项保留「未测」。
 
-程序离线读取去标识 JSON，汇总已验收的终稿和已复核的观察。它不会自行联系模型、抓取对话、生成基线或给员工定级。
+## 接到公司的 token 网关
 
-## 快速开始
+用 Python 3.12–3.14 在后台运行。员工端无需安装扩展。任务结束后由网关去重、去标识并按顺序导出一份会话，交给异步工作进程。模型调用独立计费，网关应按评价服务的凭据或路由过滤自身请求，避免循环评价。
+
+```sh
+python -m pip install '.[gateway]'
+mkdir -p local
+cat > local/session.json <<'JSON'
+{
+  "id": "Q01",
+  "messages": [
+    {"id":"u1","role":"user","content":"请核对这笔报价，列出费用明细。"},
+    {"id":"a1","role":"assistant","content":"商品 80 元，合计 80 元。"},
+    {"id":"u2","role":"user","content":"合同 A 约定最低收费 100 元，请重新计算。"},
+    {"id":"a2","role":"assistant","content":"商品 80 元，按最低收费条款合计 100 元。"}
+  ]
+}
+JSON
+titl-gateway local/session.json --review examples/quote.json
+titl-gateway local/session.json --budget-tokens 1250
+```
+
+以上只做预检。第一条命令从模拟验收记录中读取同 ID 的对照，第二条演示预算不足时跳过。首次分词可能下载公开词表，隔离网络可在构建镜像时预热 `o200k_base` 并保留 `TIKTOKEN_CACHE_DIR`。
+
+- 输入只接受 `id` 和 `messages`。消息含唯一 ID、角色和纯文本，角色可为 `user`、`assistant`、`tool`、`system`。一个 ID 对应一项任务，采用上游边界。沿用 HVA 预览限制，每份最多 50 条用户消息和 20 万字符。不要把网关重复传输的历史拼接成新消息。
+- `--run` 才提交模型请求。由密钥管理系统注入 `TITL_BASE_URL`（含 API 前缀，如 `https://gateway.example/v1`）、`TITL_API_KEY` 和 `TITL_MODEL`。接口须兼容 Chat Completions 及 JSON 对象输出。远程地址须使用 HTTPS，本机回环可用 HTTP。每次请求至多生成 1,024 token，无自动重试。
+- `--engine hva` 或 `--engine codefluent` 可单独运行，默认两者都跑。Python 入口为 `titl_eval.gateway.analyze(session, engine="both", run=True)`。只处理获准传入指定网关的记录。程序不自动脱敏，HVA 会发送历史中包括工具、系统在内的文本。报告含原话和模型解释，应限制访问与留存。
+- 输出 JSON 包含 `plan`、`marginal`、所选引擎的结果和本次 `evaluation_usage`。预算预检、未入样和预算超限均不请求模型。格式错误保留未决项，传输失败停止后续请求。结果不完整返回退出码 2。用量缺失时总用量为 `null`，已知用量仍保留在各调用中。网关重投消息时请按任务、内容版本、模型和评分版本去重。
+
+## 原始算法和接入范围
+
+| 工具 | 上游如何评价 | 这里如何使用 |
+| --- | --- | --- |
+| [HVA 0.1.0a1](https://github.com/kling01/human-value-allocation/tree/c377c2b05b5443bfa6a1f302c2c0085951906e62) | [评分规则](https://github.com/kling01/human-value-allocation/blob/c377c2b05b5443bfa6a1f302c2c0085951906e62/src/human_value/evaluator.yaml)让模型逐轮对比此前历史、当轮用户消息和下次用户介入前的响应，识别目标、信息、约束、纠错、决策、检验。每轮 0 或 1 表示有无具体贡献，类别可并存 | 使用原模板、会话校验和[原话校验函数](titl_eval/hva_core.py)。报告列出来源、后续反应及未决轮次。采纳也可能导致错误。只有 `--review` 提供同 ID 的合格对照时才给 `marginal.delta`，即人机验收分减纯 AI 验收分 |
+| [CodeFluent](https://github.com/frederick-douglas-pearce/codefluent/tree/3bf1bba6ceb730361d0c0dd1bbdf454edfeaba67) | [v2.1 模板](titl_eval/codefluent-v2.1.md)让模型判断 11 项协作行为、6 类编程互动模式之一和任务类型。[后端](https://github.com/frederick-douglas-pearce/codefluent/blob/3bf1bba6ceb730361d0c0dd1bbdf454edfeaba67/webapp/main.py)分别保留模型总分和按行为计算的有效分 | 使用原模板、[校验和聚合函数](titl_eval/codefluent_core.py)。按默认上限取前 20 条用户提示，每条前 2,000 字符，报告省略量。无工作区加分，`effective_score = round(100 × 命中数 / 11)`。单列模型给的 `overall_score`。不足 3 条标低置信，缺失布尔值整次未决 |
+
+两套上游均为 MIT 许可，授权全文分别随对应的核心模块保留。模板原样打包，评分核心抽取自固定提交。TiTL 自行实现会话拆分、成本预检、抽样和统一的网关请求。CodeFluent 原本面向 Claude Code，通用网关缺少的编辑器信号标成未知，提示文字做标签转义，不继承共享配置。不同模型、中文任务和非编程岗位都需要对照人工样本校准。行为覆盖率不自动折算为四级能力，单次观察不直接用于员工定级。
+
+## 两个新引擎的 token 成本
+
+构造 10 轮等长对话，用户占可见正文的 10%。逐次用 `o200k_base` 数实际构造的提示文本，包括模板及 HVA 各轮的历史前缀。最后一列给 11 次调用各留 1,024 个输出 token。[可复现用例](tests/test_gateway.py)使用重复字符串控制长度，只测开销，不代表真实任务分布。
+
+| 正文 T | HVA 输入 | CodeFluent 输入 | 合计输入 | 含输出预留 |
+| ---: | ---: | ---: | ---: | ---: |
+| 20,000 | 118,530 | 4,822 | 123,352 | 134,616 |
+| 25,000 | 146,030 | 5,322 | 151,352 | 162,616 |
+| 30,000 | 173,530 | 5,822 | 179,352 | 190,616 |
+
+等长 n 轮时，HVA 重读正文约为 T × (n + 1) / 2，再加每次调用的模板和结构开销。以上预留量未计接口封装、模型分词差异、外部重试、重跑基线或人工复核。实际新增量取各次请求的网关用量，原文分母仍按本地分词。预检阈值不能代替网关硬限额。
+
+**若想把批量抽查的平均开销控制在约 5% 以内**，可对同一任务流各执行一次以下命令。示例预检不会联系模型，完成授权和配置后各加 `--run`。抽样按网关分配的稳定任务 ID 确定，低比例样本为高比例样本的子集。
+
+```sh
+titl-gateway local/session.json --engine codefluent --sample-pct 10
+titl-gateway local/session.json --engine hva --sample-pct 0.25
+```
+
+按 25,000 token 情景，平均每任务预留约 1,025 token（4.10%），由 6,346 × 10% 加 156,270 × 0.25% 得出。只有 10% 任务有行为评价，约 1/400 同时做逐轮分析。未入样任务不推分。这个试算假设任务 ID 分布均匀，实际比例和花费按批次复查。已有独立验收可在全量任务上直接算差值。
+
+## 独立验收与人工复核
+
+原有 `titl-eval` 命令继续离线读取去标识 JSON，汇总已验收的终稿和已复核的观察。业务加权仅供试算。
+
+### 快速开始
+
 
 在仓库根目录使用 Python 3.12–3.14。Windows 的激活命令为 `.venv\Scripts\Activate.ps1`。
 
@@ -23,11 +85,11 @@ python -m titl_eval --profiles
 
 [模拟报价](examples/quote.json)包含 4 个可比较任务和 8 条行为复核记录。纯 AI 通过 2/4，人机通过 3/4，差值为 **+25 个百分点**。Q01 和 Q04 修正漏算，Q02 都识别了豁免，Q03 人误用过期条款。四项行为均值 **2.75/4**。两组答案和人工观察都是构造数据，不能据此评价员工。[独立计费脚本](examples/verify_quote.py)可以复核 4 对输出。
 
-## 评价一次需要多少 token
+### 旧版复核短评的预算
 
 将原任务中去重的可见文本记为 T。新增量只算为评价产生的所有调用。**已有合格终稿、自动验收和经过人工复核的行为记录时，本地汇总新增 0 个模型 token**。这不抵扣人工时间。
 
-下面是给两项结果补一份 AI 复核草稿的可见文本预算。使用[固定的模拟研发记录和短评](titl_eval/budget.py)，按 `o200k_base` 分段计数。短评指令 158、验收摘要 34、行为证据 119，输入合计 311，示例输出 137。精简一次共 **448**。全文路径用 T 取代 119 个行为证据 token，仍保留验收摘要。若重跑对照，额外加 B，表中假设 B = T，仅用于敏感性分析。
+以下只估算给两项结果补一份 AI 复核草稿的开销。**448 token 的例子不含上述两套会话分析。**使用[固定的模拟研发记录和短评](titl_eval/budget.py)，按 `o200k_base` 分段计数。短评指令 158、验收摘要 34、行为证据 119，输入合计 311，示例输出 137。精简一次共 **448**。全文路径用 T 取代 119 个行为证据 token，仍保留验收摘要。若重跑对照，额外加 B，表中假设 B = T，仅用于敏感性分析。
 
 | 一次合并复核 | T = 20,000 | T = 30,000 |
 | --- | ---: | ---: |
@@ -48,7 +110,7 @@ python -m titl_eval.budget --tokens 25000 --baseline 6000 --extraction 500 --oth
 
 计数器首次使用可能下载公开词表，无需模型密钥。第二条预算命令指定 B = 6,000，证据提取额外 500，其他额外 100，精简路径共 7,048。计数器独立于评分工具。真实账本字段见[录入说明](docs/guide.md)。
 
-## 方法从哪里来
+### 独立验收和人工观察的方法来源
 
 | 目标 | 原始来源和公开范围 | 本项目如何实现 |
 | --- | --- | --- |
@@ -89,6 +151,7 @@ python -m titl_eval.budget --tokens 25000 --baseline 6000 --extraction 500 --oth
 ## 验证
 
 ```sh
+python -m pip install '.[gateway]'
 python examples/verify_quote.py
 python -m unittest discover -s tests -v
 ```
