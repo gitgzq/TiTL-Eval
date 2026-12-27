@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +6,6 @@ from examples.verify_quote import validate
 from titl_eval.__main__ import render
 from titl_eval.evaluate import evaluate, fluency, marginal
 from titl_eval.models import Profile, Review, profiles, read_json
-from titl_eval.nvidia import contract, external
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +22,7 @@ class ReviewTests(unittest.TestCase):
         return Review.model_validate(self.data)
 
     def test_billing_checks(self):
-        validate(self.data, read_json(ROOT / "skills/quote-review/evals/evals.json"))
+        validate(self.data)
 
     def test_task_outcomes(self):
         m = marginal(self.review())
@@ -52,12 +50,12 @@ class ReviewTests(unittest.TestCase):
         self.assertIsNone(r["trial"]["index"])
 
     def test_no_evidence_does_not_mean_zero(self):
-        for name in ("fluency", "tasks", "asset", "reuse"):
+        for name in ("fluency", "tasks"):
             self.data.pop(name)
         result = evaluate(self.review(), self.table, weighted=True)
         self.assertIsNone(result["marginal"]["delta"])
         self.assertIsNone(result["fluency"]["mean_level"])
-        self.assertIsNone(result["knowledge"]["delta"])
+        self.assertNotIn("knowledge", result)
         self.assertIsNone(result["trial"]["index"])
         self.assertIn("未测", render(result, self.table))
 
@@ -98,80 +96,15 @@ class ReviewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.review()
 
-    def test_distinct_holdout(self):
-        for key, value in [
-            ("id", "q01"),
-            ("group", "A"),
-            ("group", "F"),
-            ("id", "H02"),
-            ("id", "F01"),
-        ]:
-            with self.subTest(field=key, value=value):
-                case = self.data["asset"]["cases"][0]
-                old = case[key]
-                case[key] = value
-                with self.assertRaises(ValueError):
-                    self.review()
-                case[key] = old
-
-    def test_asset_origin_is_required(self):
-        self.data["asset"]["origin"] = "not-found"
-        with self.assertRaises(ValueError):
-            self.review()
-
-    def test_external_uses_official_paired_results(self):
-        result = external(self.review())
-        self.assertEqual(result["delta"], 0.2)
-        self.assertEqual(result["uncertainty"]["estimate"], 0.2)
-        self.assertTrue(result["uncertainty"]["ci_includes_zero"])
-        self.assertEqual(result["paired_cases"], 10)
-        self.assertFalse(result["executed_by_skillevaluator"])
-        self.assertEqual(result["missed"], ["H05"])
-        self.assertEqual(result["regressions"], ["H04"])
-
-    def test_exports_only_required_data(self):
-        doc = contract(self.review())
-        self.assertEqual(len(doc["observations"]), 20)
-        self.assertNotIn("owner", json.dumps(doc))
-        self.assertNotIn("author-A", json.dumps(doc))
-        self.assertNotIn("fluency", json.dumps(doc))
-
-    def test_inactive_or_unknown_positives(self):
-        for state in [False, None]:
-            for pair in self.data["asset"]["cases"]:
-                pair["activated"] = state if pair["should_trigger"] else True
-            result = external(self.review())
-            self.assertIsNone(result["delta"])
-            self.assertEqual(result["unexpected_activation"], ["H06", "H10"])
-            self.assertTrue(result["reasons"])
-
-    def test_missing_pair_is_not_a_zero(self):
-        self.data["asset"]["cases"][0]["with_skill"] = None
-        k = external(self.review())
-        self.assertIsNone(k["delta"])
-        self.assertEqual(k["paired_cases"], 9)
-
-    def test_reuse_fully_costed(self):
-        self.assertEqual(
-            evaluate(self.review(), self.table)["knowledge"]["reuse"]["net_minutes"], 24
-        )
-        for field, value in [("paired", 11), ("maintenance_minutes", None)]:
-            r = self.review()
-            setattr(r.reuse, field, value)
-            self.assertIsNone(evaluate(r, self.table)["knowledge"]["reuse"]["net_minutes"])
-        self.data["reuse"]["used"] = 16
-        with self.assertRaises(ValueError):
-            self.review()
-
     def test_weights_are_opt_in_and_role_specific(self):
         default = evaluate(self.review(), self.table)
         self.assertIsNone(default["trial"]["index"])
         sales = evaluate(self.review(), self.table, weighted=True)
-        self.assertEqual(sales["trial"]["index"], 60.88)
+        self.assertEqual(sales["trial"]["index"], 61.04)
         self.data["profile"] = "automation"
         automation = evaluate(self.review(), self.table, weighted=True)
-        self.assertEqual(automation["trial"]["index"], 60.29)
-        for key in ("marginal", "fluency", "knowledge"):
+        self.assertEqual(automation["trial"]["index"], 60.67)
+        for key in ("marginal", "fluency"):
             self.assertEqual(automation[key], sales[key])
 
     def test_profiles_and_readme_match(self):
@@ -192,7 +125,7 @@ class ReviewTests(unittest.TestCase):
             self.assertIn(row, text)
 
     def test_invalid_weights(self):
-        for bad in [[0, 0, 0], [50, 50], [50, 50, 1], [-1, 51, 50], [True, 50, 49]]:
+        for bad in [[0, 0], [50], [50, 50, 0], [-1, 101], [True, 99]]:
             with self.assertRaises(ValueError):
                 Profile.model_validate({"label": "x", "weights": bad, "reason": "y"})
 
@@ -203,10 +136,36 @@ class ReviewTests(unittest.TestCase):
 
     def test_html_no_executable_input(self):
         self.data["setup"]["model"] = "</p><script>bad()</script>"
-        self.data.pop("asset")
-        self.data.pop("reuse")
         html = render(evaluate(self.review(), self.table), self.table)
         self.assertIn("&lt;script&gt;", html)
         self.assertNotIn("<script>bad", html)
         self.assertNotIn("author-A", html)
         self.assertNotIn('id="score"', html)
+
+    def test_two_axes_html_and_weights(self):
+        for profile in self.table.values():
+            self.assertEqual(len(profile.weights), 2)
+            self.assertEqual(sum(profile.weights), 100)
+        r = evaluate(self.review(), self.table, weighted=True)
+        self.assertEqual(len(r["trial"]["scaled"]), 2)
+        html = render(r, self.table)
+        self.assertEqual(html.count('<div class="metric">'), 2)
+        self.assertNotIn("知识资产", html)
+        self.assertIn("61.04", html)
+        self.assertIn("未登记评价用量", html)
+        self.assertIsNone(r["evaluation_usage"])
+
+    def test_id_collisions_and_format(self):
+        for invalid in ["Q02", "q02", "/xyz", "foo.", "bad:name", "f" * 129]:
+            self.data["tasks"][0]["id"] = invalid
+            with self.assertRaises(ValueError):
+                self.review()
+
+    def test_v1_two_axis_and_unconverted_fields(self):
+        self.data["schema_version"] = "1"
+        self.assertEqual(fluency(self.review())["mean_level"], 2.75)
+        for old in ["asset", "reuse"]:
+            self.data[old] = {}
+            with self.assertRaises(ValueError):
+                self.review()
+            del self.data[old]
