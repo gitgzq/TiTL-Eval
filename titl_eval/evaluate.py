@@ -1,9 +1,7 @@
-"""Three independent measurements and an opt-in, explicitly local weighting policy."""
+"""Two distinct measurements and an opt-in, explicitly local weighting policy."""
 
-from pathlib import Path
 from statistics import fmean
 
-from . import nvidia
 from .models import Profile, Review, Task
 
 DIMENSIONS = {
@@ -12,7 +10,7 @@ DIMENSIONS = {
     "building": "构建可重复流程",
     "accountability": "核验与责任",
 }
-AXES = ("当次边际贡献", "AI 驾驭能力", "知识资产")
+AXES = ("当次边际贡献", "AI 驾驭能力")
 
 
 def exclusion(task: Task, setup_id: str) -> str | None:
@@ -82,46 +80,22 @@ def fluency(review: Review) -> dict:
     return {"mean_level": mean, "dimensions": details, "insufficient": missing}
 
 
-def knowledge(review: Review, result: Path | None) -> dict:
-    asset = review.asset
-    if result:
-        evidence = nvidia.native(review, result)
-    elif asset and asset.cases:
-        evidence = nvidia.external(review)
-    else:
-        evidence = {"mode": "missing", "delta": None, "reasons": ["未提供独立留出对照"]}
-    if asset:
-        evidence["asset"] = {"name": asset.name, "version": asset.version, "origin": asset.origin}
-    reuse = review.reuse
-    if reuse:
-        costs = (reuse.saved_minutes, reuse.maintenance_minutes, reuse.rework_minutes)
-        # Only report a period net if every actual use has a comparison.
-        net = None
-        if reuse.paired == reuse.used > 0 and None not in costs:
-            net = round(reuse.saved_minutes - reuse.maintenance_minutes - reuse.rework_minutes, 4)
-        evidence["reuse"] = {**reuse.model_dump(), "net_minutes": net}
-    return evidence
-
-
-def weighted_index(m, f, k, weights):
+def weighted_index(m, f, weights):
     values = [
         None if m["delta"] is None else 50 * (1 + m["delta"]),
         None if f["mean_level"] is None else (f["mean_level"] - 1) * 100 / 3,
-        None if k["delta"] is None else 50 * (1 + k["delta"]),
     ]
     if None in values or m["paired"] != m["total"]:
         return values, None
     return values, round(sum(v * w for v, w in zip(values, weights, strict=True)) / 100, 2)
 
 
-def evaluate(
-    review: Review, table: dict[str, Profile], *, weighted=False, live_result: Path | None = None
-) -> dict:
+def evaluate(review: Review, table: dict[str, Profile], *, weighted=False) -> dict:
     if review.profile not in table:
         raise ValueError(f"未知业务 {review.profile}，请用 --profiles 查看")
     profile = table[review.profile]
-    m, f, k = marginal(review), fluency(review), knowledge(review, live_result)
-    values, index = weighted_index(m, f, k, profile.weights)
+    m, f = marginal(review), fluency(review)
+    values, index = weighted_index(m, f, profile.weights)
     blockers = [key for key, v in zip(AXES, values, strict=True) if v is None]
     if m["paired"] and m["paired"] < m["total"]:
         blockers.append("当次对照未全部配齐")
@@ -135,7 +109,7 @@ def evaluate(
         "profile": profile.model_dump(),
         "marginal": m,
         "fluency": f,
-        "knowledge": k,
+        "evaluation_usage": review.evaluation_usage.summary() if review.evaluation_usage else None,
         "trial": {
             "enabled": weighted,
             "index": index,

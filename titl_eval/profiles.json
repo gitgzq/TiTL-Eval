@@ -1,14 +1,14 @@
 {
-  "general":    {"label":"通用", "weights":[40,30,30], "reason":"先看交付变化，再等量观察操作与复用。"},
-  "research":   {"label":"AI 科研", "weights":[45,20,35], "reason":"看独立实验改进和他人复现实验的效果。"},
-  "engineering":{"label":"软件研发", "weights":[40,25,35], "reason":"合并前看回归与正确性，合并后看工具复用。"},
-  "product":    {"label":"产品", "weights":[50,30,20], "reason":"先验收需求取舍与遗漏，复查关键假设。"},
-  "presales":   {"label":"售前与方案", "weights":[55,30,15], "reason":"客户条款各异，优先发现漏项和不当承诺。"},
-  "sales":      {"label":"销售与客户成功", "weights":[55,35,10], "reason":"核对客户要求与承诺，复用空间受个案限制。"},
-  "delivery":   {"label":"交付与运维", "weights":[45,25,30], "reason":"优先验收变更和恢复，再验证操作手册迁移。"},
-  "support":    {"label":"客服与运营", "weights":[35,30,35], "reason":"兼顾本单解决与同类工单的后续表现。"},
-  "finance":    {"label":"财务与计费", "weights":[50,35,15], "reason":"重点检查账单差错、独立复核及例外处理。"},
-  "legal":      {"label":"法务与合规", "weights":[50,40,10], "reason":"条款适用范围与责任判断优先，谨慎迁移。"},
-  "admin":      {"label":"行政与人事", "weights":[35,35,30], "reason":"关注办理准确性、权限核验和标准流程复用。"},
-  "automation": {"label":"内部自动化", "weights":[25,20,55], "reason":"价值集中在后续独立任务，另查维护与返工。"}
+  "general": {"label": "通用", "weights": [57, 43], "reason": "兼顾当次结果和可复核的操作行为。"},
+  "research": {"label": "AI 科研", "weights": [69, 31], "reason": "对照独立实验结果，同时检查方法选择和复测。"},
+  "engineering": {"label": "软件研发", "weights": [62, 38], "reason": "验收回归与正确性，同时复核工具选择和测试设计。"},
+  "product": {"label": "产品", "weights": [62, 38], "reason": "先验收需求取舍与遗漏，复查关键假设。"},
+  "presales": {"label": "售前与方案", "weights": [65, 35], "reason": "客户条款各异，优先发现漏项和不当承诺。"},
+  "sales": {"label": "销售与客户成功", "weights": [61, 39], "reason": "核对客户要求与承诺，复用空间受个案限制。"},
+  "delivery": {"label": "交付与运维", "weights": [64, 36], "reason": "优先验收变更和恢复，再验证操作手册迁移。"},
+  "support": {"label": "客服与运营", "weights": [54, 46], "reason": "兼顾本单解决情况和核查、升级处理。"},
+  "finance": {"label": "财务与计费", "weights": [59, 41], "reason": "重点检查账单差错、独立复核及例外处理。"},
+  "legal": {"label": "法务与合规", "weights": [56, 44], "reason": "条款适用范围与责任判断优先，谨慎迁移。"},
+  "admin": {"label": "行政与人事", "weights": [50, 50], "reason": "关注办理准确性、权限核验和标准流程复用。"},
+  "automation": {"label": "内部自动化", "weights": [56, 44], "reason": "关注自动化是否改善结果，以及如何处置异常。"}
 }

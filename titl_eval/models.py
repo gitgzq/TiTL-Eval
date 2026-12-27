@@ -5,9 +5,14 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from skillevaluator.tier3.case_ids import validate_case_ids
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+CaseID = Annotated[
+    str,
+    StringConstraints(
+        min_length=1, max_length=128, pattern=r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9_-])?$"
+    ),
+]
 Score = Annotated[float, Field(ge=0, le=1)]
 Cost = Annotated[float, Field(ge=0, le=1e10)]
 Weight = Annotated[int, Field(ge=0, le=100)]
@@ -41,13 +46,13 @@ class Record(BaseModel):
 
 class Profile(Record):
     label: Text
-    weights: list[Weight] = Field(min_length=3, max_length=3)
+    weights: list[Weight] = Field(min_length=2, max_length=2)
     reason: Text
 
     @model_validator(mode="after")
     def check_total(self) -> Self:
         if sum(self.weights) != 100:
-            raise ValueError("三项权重之和必须为 100")
+            raise ValueError("两项权重之和必须为 100")
         return self
 
 
@@ -78,7 +83,7 @@ class Outcome(Record):
 
 
 class Task(Record):
-    id: Text
+    id: CaseID
     group: Text
     ai: Outcome | None = None
     ai_kind: Literal["independent_final", "draft", "replay"] | None = None
@@ -86,7 +91,7 @@ class Task(Record):
 
 
 class Observation(Record):
-    id: Text
+    id: CaseID
     stage: Literal["work", "exercise", "interview"]
     dimension: Literal["mindset", "strategy", "building", "accountability"]
     level: int = Field(ge=1, le=4)
@@ -94,81 +99,48 @@ class Observation(Record):
     reviewer: Text
 
 
-class Pair(Record):
-    id: Text
-    group: Text
-    should_trigger: bool
-    activated: bool | None
-    with_skill: Score | None
-    without_skill: Score | None
-    evidence: Text
+# Each field is required when metering is enabled. Unknown usage is not zero.
+Tokens = Annotated[int, Field(ge=0)]
 
 
-class Asset(Record):
-    name: Text
-    version: Text
-    origin: Text
-    owner: Text
-    reviewed_by: Text
-    dataset_id: Text
-    dataset_version: Text
-    agent: Text
-    agent_version: Text
-    run_id: Text
-    created_at: Text
-    # One single-attempt pair per independent case. Do not flatten candidate retries.
-    cases: list[Pair] = Field(default_factory=list, max_length=500)
+class EvaluationUsage(Record):
+    source: Literal["measured", "estimate"]
+    original_tokens: int = Field(gt=0)
+    baseline_tokens: Tokens
+    extraction_tokens: Tokens
+    review_tokens: Tokens
+    other_tokens: Tokens
 
-
-class Reuse(Record):
-    eligible: int = Field(ge=0)
-    used: int = Field(ge=0)
-    paired: int = Field(ge=0)
-    saved_minutes: float | None = None
-    maintenance_minutes: Cost | None = None
-    rework_minutes: Cost | None = None
-    extra_usd: float | None = None
-
-    @model_validator(mode="after")
-    def counts(self) -> Self:
-        if not self.paired <= self.used <= self.eligible:
-            raise ValueError("复用记录须满足 paired ≤ used ≤ eligible")
-        return self
+    def summary(self) -> dict:
+        extra = (
+            self.baseline_tokens + self.extraction_tokens + self.review_tokens + self.other_tokens
+        )
+        return {
+            **self.model_dump(),
+            "extra_tokens": extra,
+            "overhead_pct": round(100 * extra / self.original_tokens, 6),
+        }
 
 
 class Review(Record):
-    schema_version: Literal["1"]
+    schema_version: Literal["1", "2"]
     synthetic: bool
     profile: Text
     setup_id: Text
     setup: Setup
     tasks: list[Task] = Field(default_factory=list)
     fluency: list[Observation] = Field(default_factory=list)
-    asset: Asset | None = None
-    reuse: Reuse | None = None
+    evaluation_usage: EvaluationUsage | None = None
 
     @model_validator(mode="after")
     def distinct_evidence(self) -> Self:
-        validate_case_ids([t.id for t in self.tasks])
-        validate_case_ids(sorted({x.id for x in self.fluency}))
-        observations = {(x.id.casefold(), x.dimension) for x in self.fluency}
-        if len(observations) != len(self.fluency):
+        ids = [t.id.casefold() for t in self.tasks]
+        if len(ids) != len(set(ids)):
+            raise ValueError("任务 ID 不可重复或仅有大小写差异")
+        spelling = {t.id.casefold(): t.id for t in self.tasks}
+        for item in self.fluency:
+            if spelling.setdefault(item.id.casefold(), item.id) != item.id:
+                raise ValueError("观察 ID 大小写不一致")
+        if len({(o.id, o.dimension) for o in self.fluency}) != len(self.fluency):
             raise ValueError("同一任务、同一维度只能记录一次审核结果")
-        if self.reuse and not self.asset:
-            raise ValueError("复用数据必须绑定资产版本")
-        if self.asset:
-            if self.asset.origin not in {t.id for t in self.tasks}:
-                raise ValueError("资产须关联来源任务，允许该任务缺失对照")
-            self.check_holdout([p.id for p in self.asset.cases])
-            groups = [p.group.casefold() for p in self.asset.cases]
-            if len(set(groups)) != len(groups) or set(groups) & {
-                t.group.casefold() for t in self.tasks
-            }:
-                raise ValueError("留出任务的组不能重复，也不能与来源批次同组")
         return self
-
-    def check_holdout(self, ids: list[str]) -> None:
-        validate_case_ids(ids)
-        training = {t.id.casefold() for t in self.tasks} | {o.id.casefold() for o in self.fluency}
-        if training.intersection(i.casefold() for i in ids):
-            raise ValueError("留出任务与当次验收或素养练习重叠")

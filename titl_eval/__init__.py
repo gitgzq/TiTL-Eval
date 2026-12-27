@@ -1,1 +1,1 @@
-"""Evaluate task-level human augmentation, fluency and skill reuse separately."""
+"""Measure task-level human augmentation and AI fluency separately."""
