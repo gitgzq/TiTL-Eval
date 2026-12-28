@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from titl_eval import gateway
 from titl_eval.models import read_json
-from titl_eval.scorecard import from_logs, main, render, retrospective, score
+from titl_eval.scorecard import _usage, from_logs, main, render, retrospective, score
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 READY = find_spec("httpx") and find_spec("tiktoken")
@@ -51,6 +51,56 @@ def fake_response(client, cfg, job):
 
 
 class ScorecardTests(TestCase):
+    def test_usage_sums_token_counts_instead_of_averaging_percentages(self):
+        def receipt(size, total, hit):
+            return {
+                "attempted_requests": 2,
+                "plan": {"original_tokens": size},
+                "evaluation_usage": {
+                    "source": "measured",
+                    "original_tokens": size,
+                    "extra_tokens": total,
+                    "cached_input_tokens": hit,
+                },
+            }
+
+        first = receipt(1000, 900, 850)
+        second = receipt(9000, 2100, 1950)
+        skipped = {"attempted_requests": 0, "plan": {"original_tokens": 1000000}}
+        usage = _usage([first, second, skipped])
+        self.assertEqual(usage["original_tokens"], 10000)
+        self.assertEqual((usage["overhead_pct"], usage["fresh_pct"]), (30, 2))
+        self.assertEqual(usage["fresh_tokens"], 200)
+        self.assertIsNone(_usage([skipped])["fresh_pct"])
+        partial = _usage([first, receipt(9000, 2100, None)])
+        self.assertEqual(partial["overhead_pct"], 30)
+        self.assertIsNone(partial["fresh_pct"])
+        self.assertIsNone(_usage([first, {"attempted_requests": 1}])["overhead_pct"])
+        with self.assertRaises(ValueError):
+            _usage([receipt(1000, 30, 31)])
+
+    @skipUnless(find_spec("tiktoken"), "optional tokenizer for projecting a replay")
+    def test_projection_separate_from_receipts(self):
+        data = replay()
+        data["estimated_original_tokens"] = 10000
+        with self.assertRaises(ValueError):
+            retrospective(data)
+        data["estimate_basis"] = "模拟任务"
+        card = score(retrospective(data))
+        self.assertEqual(card["projection"]["per_round"], 301)
+        self.assertEqual(card["projection"]["minimum_original_at_5pct"], 6020)
+        self.assertIsNone(card["evaluation_usage"]["fresh_pct"])
+        self.assertIn("3.01%", render(card))
+        self.assertIn("网关实测<strong>未知", render(card))
+
+    def test_no_receipts_do_not_become_zero_cost(self):
+        for batch in (retrospective(replay()), from_logs([session()])):
+            card = score(batch)
+            self.assertEqual(card["calls"], 0)
+            self.assertIsNone(card["evaluation_usage"]["fresh_pct"])
+            self.assertIn("未测", render(card))
+            self.assertIsNone(card["projection"])
+
     def test_annotated_trial_requires_explicit_input_and_reverses_profile(self):
         card = score(retrospective(replay()))
         self.assertEqual((card["F"], card["C"], card["S"]), (100, 50, 69))
@@ -174,6 +224,13 @@ class ScorecardTests(TestCase):
             reused = score(from_logs(sessions, saved=receipts), "research")
         self.assertEqual((reused["F"], reused["C"], reused["S"]), (100, 50, 65.5))
         self.assertEqual((reused["calls"], reused["resolved"]), (0, 20))
+        self.assertEqual(reused["evaluation_usage"]["extra_tokens"], 20 * 528)
+        self.assertEqual(
+            live["evaluation_usage"]["fresh_pct"], reused["evaluation_usage"]["fresh_pct"]
+        )
+        self.assertIn("沿用原评分回执", render(reused))
+        self.assertIn("58.33%", render(reused))
+        self.assertIn("1100.00%", render(live))
         self.assertNotIn("Check the timeout", render(reused))
         for invalid in [
             [],
@@ -210,5 +267,6 @@ class ScorecardTests(TestCase):
             card = score(from_logs([session(1), session(2)], run=True, budget_tokens=500))
         self.assertEqual(send.call_count, 1)
         self.assertEqual(card["mode"], "incomplete")
+        self.assertEqual(card["evaluation_usage"]["fresh_tokens"], 264)
         self.assertIsNone(card["C"])
         self.assertIn("暂停合成", render(card))

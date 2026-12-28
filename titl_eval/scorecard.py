@@ -33,6 +33,7 @@ Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 class Point(Record):
     label: Short
     value: int = Field(ge=-1, le=2)
+    highlight: bool = False
 
 
 class Observation(Record):
@@ -51,6 +52,71 @@ class Replay(Record):
     # Explicitly selected, de-identified text for the report, never pulled from transcripts.
     example_f: Short | None = None
     prediction: Short | None = None
+    comparison: str | None = Field(default=None, min_length=1, max_length=44)
+    estimated_original_tokens: int | None = Field(default=None, gt=0)
+    estimate_basis: str | None = Field(default=None, min_length=1, max_length=50)
+
+
+def _projection(replay, rounds):
+    original = replay.estimated_original_tokens
+    if not original or not rounds:
+        return None
+    if not replay.estimate_basis:
+        raise ValueError("An original-token estimate needs a stated basis")
+    per_round = sum(delta.pair_reservation())
+    reserved = rounds * per_round
+    return {
+        "basis": replay.estimate_basis,
+        "estimated_original_tokens": original,
+        "per_round": per_round,
+        "reserved_fresh_tokens": reserved,
+        "reserved_fresh_pct": 100 * reserved / original,
+        "minimum_original_at_5pct": 20 * reserved,
+    }
+
+
+def _usage(rows):
+    """Measure across attempted tasks, even for an imported run. Never average percentages."""
+    blank = dict(
+        original_tokens=None,
+        extra_tokens=None,
+        cached_input_tokens=None,
+        fresh_tokens=None,
+        overhead_pct=None,
+        fresh_pct=None,
+    )
+    billed = [r for r in rows if r.get("attempted_requests") or r.get("delta", {}).get("turns")]
+    if not billed:
+        return blank
+    original = total = cached = 0
+    for row in billed:
+        usage = row.get("evaluation_usage") or {}
+        size = usage.get("original_tokens")
+        extra = usage.get("extra_tokens")
+        hit = usage.get("cached_input_tokens")
+        if (
+            usage.get("source") != "measured"
+            or type(size) is not int
+            or size <= 0
+            or size != row["plan"]["original_tokens"]
+            or type(extra) is not int
+            or extra <= 0
+        ):
+            return blank
+        if hit is not None and (type(hit) is not int or not 0 <= hit <= extra):
+            raise ValueError("Invalid cache receipt")
+        original += size
+        total += extra
+        cached = cached + hit if cached is not None and hit is not None else None
+    fresh = total - cached if cached is not None else None
+    return dict(
+        original_tokens=original,
+        extra_tokens=total,
+        cached_input_tokens=cached,
+        fresh_tokens=fresh,
+        overhead_pct=100 * total / original,
+        fresh_pct=100 * fresh / original if fresh is not None else None,
+    )
 
 
 def retrospective(raw):
@@ -67,9 +133,13 @@ def retrospective(raw):
         for key in HABITS
     }
     turns = [[p.value for p in item.c] for item in items if item.c is not None]
-    examples = [p.model_dump() for item in items for p in item.c or []][:3]
+    points = [p for item in items for p in item.c or []]
+    selected = [p for p in points if p.highlight] or points
     return dict(
         mode="retrospective",
+        calls=0,
+        fresh_tokens=0,
+        total_tokens=0,
         profile=replay.profile,
         label=replay.label,
         period=replay.period,
@@ -79,7 +149,10 @@ def retrospective(raw):
         eligible=None,
         example_f=replay.example_f,
         prediction=replay.prediction,
-        examples=examples,
+        comparison=replay.comparison,
+        examples=[p.model_dump(exclude={"highlight"}) for p in selected[:3]],
+        evaluation_usage=_usage([]),
+        projection=_projection(replay, len(turns)),
     )
 
 
@@ -168,6 +241,8 @@ def from_logs(records, *, saved=None, run=False, budget_tokens=None):
         calls=0,
         fresh_tokens=0,
         total_tokens=0,
+        evaluation_usage=_usage([]),
+        projection=None,
     )
     if run:
         # Send only the dialogue. Keep the gateway's existing budget, caching and stop rules.
@@ -185,9 +260,9 @@ def from_logs(records, *, saved=None, run=False, budget_tokens=None):
             fresh_tokens=stats["delta"]["fresh_tokens"],
             total_tokens=stats["measured_tokens"],
         )
-        if stats["needs_attention"] or stats["status_counts"].get("suspended"):
-            return {**batch, "mode": "incomplete"}
         saved = [parse_json(line) for line in sink.getvalue().splitlines()]
+        if stats["needs_attention"] or stats["status_counts"].get("suspended"):
+            return {**batch, "mode": "incomplete", "evaluation_usage": _usage(saved)}
     elif saved is not None:
         batch["mode"] = "reuse"
     if saved is not None:
@@ -200,6 +275,7 @@ def from_logs(records, *, saved=None, run=False, budget_tokens=None):
             batch["turns"].extend(_verified_turns(sessions[sid], result))
         if seen != sessions.keys():
             raise ValueError("Missing Delta session")
+        batch["evaluation_usage"] = _usage(saved)
     return batch
 
 
@@ -272,9 +348,15 @@ def render(card):
     )
     env.filters["num"] = lambda x: "—" if x is None else f"{x:.1f}"
     context = {"label": "", "period": "", **card}
-    compact = len(context["label"] + context["period"]) > 32 or any(
-        len(item["label"]) > 20 for item in card.get("examples", [])
+    compact = (
+        card.get("projection") is not None
+        or len(context["label"] + context["period"]) > 32
+        or any(len(item["label"]) > 20 for item in card.get("examples", []))
     )
+    env.filters["pct"] = lambda v: (
+        "未测" if v is None else ("<0.01%" if 0 < v < 0.005 else f"{v:.2f}%")
+    )
+    env.filters["tokens"] = lambda v: "—" if v is None else f"{v:,}"
     return env.get_template("scorecard.html").render(**context, compact=compact)
 
 

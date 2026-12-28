@@ -21,6 +21,17 @@ JUDGE_LIMIT = 96
 FRAMING = 18
 
 
+def pair_reservation():
+    """Fresh-token allowance for one prediction and judgment with a fully warm prefix."""
+    import tiktoken
+
+    codec = tiktoken.get_encoding("o200k_base")
+    predict = len(codec.encode_ordinary(PREDICT)) + PREDICT_LIMIT + FRAMING
+    # The prediction is generated once and read back once by the judge.
+    judge = len(codec.encode_ordinary(JUDGE)) + PREDICT_LIMIT + JUDGE_LIMIT + FRAMING
+    return predict, judge
+
+
 def prepare(session, budget_tokens):
     """Plan whole pairs. Never use the human reply to build a prediction prompt."""
     import tiktoken
@@ -39,9 +50,7 @@ def prepare(session, budget_tokens):
     # The trace schema has no tool_call_id. Do not fabricate or drop prior tool calls.
     if targets and any(m["role"] == "tool" for m in messages[: targets[-1]]):
         raise ValueError("delta requires replayable chat prefixes without unlinked tool messages")
-    predict = count(PREDICT) + PREDICT_LIMIT + FRAMING
-    # Prediction is generated once and read back once by the judge.
-    judge = count(JUDGE) + PREDICT_LIMIT + JUDGE_LIMIT + FRAMING
+    predict, judge = pair_reservation()
     pair = predict + judge
     n = min(len(targets), budget // pair)
     chosen = _spread(targets, n) if n else []

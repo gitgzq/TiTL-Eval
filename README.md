@@ -19,6 +19,8 @@ TiTL 提出将这两项工作用于同一套员工评价，并把两者的相对
 
 使用 Python 3.12–3.14。每次运行生成一份 [A4 报告](docs/scorecard.md)，列出八项行为得分、新增判断的分布、$F$ 和 $C$、两项加权贡献与总分。标准输出同步返回可接入后台的 JSON。下方示例只读模拟数据，不向模型发送请求。
 
+报告同时展示评价 token 占原任务正文的比例，分别列出含缓存读取和扣除缓存读取两种口径。复用已有评价时保留原始用量。没有网关回执时标明未测，回顾模式可另列理想缓存下的预算情景。
+
 ```sh
 python -m pip install .
 titl-report examples/scorecard.json --retrospective
