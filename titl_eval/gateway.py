@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import compact
+from . import compact, local
 from .evaluate import marginal
 from .hva_core import validate_dialogue
 from .models import EvaluationUsage, Review, parse_json, read_json
@@ -147,7 +147,7 @@ def with_outcome(sid, review):
 def analyze(
     session,
     *,
-    engine="both",
+    engine=local.ENGINE,
     run=False,
     budget_tokens=None,
     sample_pct=100,
@@ -158,15 +158,19 @@ def analyze(
         budget_tokens is not None and (type(budget_tokens) is not int or budget_tokens < 0)
     ):
         raise ValueError("Invalid sample rate or budget")
-    if engine not in ("both", HVA, CF, compact.ENGINE):
+    if engine not in (local.ENGINE, "both", HVA, CF, compact.ENGINE):
         raise ValueError("Unknown evaluator")
-    session = validate_dialogue(session)
+    if engine == local.ENGINE:
+        session, tools, change = local.unpack(session)
+    else:
+        session = validate_dialogue(session)
     if not any(m["role"] == "user" and m["content"].strip() for m in session["messages"]):
         raise ValueError("The session has no user text")
     sid = session["id"]
     report = {
         "schema_version": "titl/signals/v1",
         "session_id": sid,
+        "engine": engine,
         "review_required": True,
         "marginal": with_outcome(sid, review),
         "plan": None,
@@ -179,6 +183,30 @@ def analyze(
     bucket = int.from_bytes(hashlib.sha256(sid.encode()).digest()[:8], "big")
     if bucket >= (2**64) * sample_pct / 100:
         report["status"] = "not_sampled"
+        return report
+    if engine == local.ENGINE:
+        # Do not even initialize a tokenizer: its vocabulary could require a download.
+        report["plan"] = {
+            "tokenizer": None,
+            "original_tokens": None,
+            "estimated_reservation": 0,
+            "input_text_tokens": 0,
+            "input_pct": 0.0,
+            "engines": {local.ENGINE: {"requests": 0, "version": local.VERSION}},
+        }
+        report[local.ENGINE] = local.scan(session, tools, change)
+        report["status"] = "ok"
+        report["evaluation_usage"] = {
+            "source": "local_no_inference",
+            "scope": "this_worker_only",
+            "original_tokens": None,
+            "baseline_tokens": 0,
+            "extraction_tokens": 0,
+            "review_tokens": 0,
+            "other_tokens": 0,
+            "extra_tokens": 0,
+            "overhead_pct": 0.0,
+        }
         return report
     if engine == compact.ENGINE:
         job, estimate = compact.prepare(session, budget_tokens)
@@ -242,11 +270,16 @@ def analyze(
 
 def process_lines(lines, output, **options):
     """One output per nonempty input line. Deduplicate within this invocation only."""
-    if options.get("run"):
+    offline = options.get("engine", local.ENGINE) == local.ENGINE
+    if options.get("run") and not offline:
         settings()
     counts = Counter()
     seen = {}
     attempted = original = measured = missing = overruns = reserved = planned = 0
+    # A sparse independent sample must not drop other sessions. Index it only once.
+    review = options.get("review")
+    indexed = {t.id: t for t in review.tasks} if offline and review is not None else {}
+    local_done = paired = observed = with_hits = 0
     for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
@@ -260,13 +293,26 @@ def process_lines(lines, output, **options):
                 status = "duplicate" if digest == seen[sid] else "id_conflict"
                 row = {"session_id": sid, "status": status}
             else:
-                row = analyze(data, **options)
+                if offline and review is not None:
+                    single = (
+                        review.model_copy(update={"tasks": [indexed[sid]]})
+                        if sid in indexed
+                        else None
+                    )
+                    row = analyze(data, **{**options, "review": single})
+                else:
+                    row = analyze(data, **options)
                 seen[sid] = digest
         except (ValueError, KeyError, TypeError, RecursionError):
             # Invalid records can contain raw prompts or malformed identifiers.
             row = {"status": "invalid_input"}
         counts[row["status"]] += 1
-        if row["status"] in ("preview", "ok", "incomplete"):
+        if offline and row["status"] == "ok":
+            local_done += 1
+            with_hits += row[local.ENGINE]["observed_categories"] > 0
+            paired += row["marginal"]["delta"] is not None
+            observed += row[local.ENGINE]["observed_change"] is not None
+        elif row["status"] in ("preview", "ok", "incomplete"):
             reserved += row["plan"]["estimated_reservation"]
             planned += row["plan"]["original_tokens"]
         if row.get("attempted_requests"):
@@ -284,17 +330,24 @@ def process_lines(lines, output, **options):
         )
     return {
         "status_counts": dict(counts),
+        "local_sessions": local_done,
+        "imported_review_usage": review.evaluation_usage.summary()
+        if review is not None and review.evaluation_usage is not None
+        else None,
+        "local_sessions_with_behavior_hits": with_hits,
+        "local_sessions_with_paired_outcomes": paired,
+        "local_sessions_with_observed_change": observed,
         "estimated_reservation": reserved,
-        "original_tokens_planned": planned,
+        "original_tokens_planned": None if local_done else planned,
         "estimated_reservation_pct": round(100 * reserved / planned, 4) if planned else None,
         "attempted_requests": attempted,
         "original_tokens_attempted": original,
         "missing_usage_sessions": missing,
         "compact_overruns": overruns,
-        "measured_tokens": measured if attempted and not missing else None,
-        "measured_overhead_pct": round(100 * measured / original, 4)
-        if original and not missing
-        else None,
+        "measured_tokens": measured if (attempted or local_done) and not missing else None,
+        "measured_overhead_pct": 0.0
+        if local_done
+        else (round(100 * measured / original, 4) if original and not missing else None),
         "needs_attention": bool(
             missing
             or overruns
@@ -306,18 +359,22 @@ def process_lines(lines, output, **options):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="TiTL Eval · 会话评价，默认仅估算")
+    parser = argparse.ArgumentParser(description="TiTL Eval · 默认本地运行，模型评价需显式选择")
     parser.add_argument("session", type=Path, help="去标识会话 JSON，批量模式可用 - 读标准输入")
     parser.add_argument("--jsonl", action="store_true", help="每行一份会话，汇总输出至 stderr")
     parser.add_argument("--review", type=Path, help="可选的既有独立验收 JSON，按任务 ID 匹配")
-    parser.add_argument("--engine", choices=["both", HVA, CF, compact.ENGINE], default="both")
+    parser.add_argument(
+        "--engine", choices=[local.ENGINE, "both", HVA, CF, compact.ENGINE], default=local.ENGINE
+    )
     parser.add_argument(
         "--sample-pct", type=float, default=100, help="按任务 ID 稳定抽样，0 到 100"
     )
     parser.add_argument(
         "--budget-tokens", type=int, help="单任务绝对预算。compact 省略时按正文的 5%% 预检"
     )
-    parser.add_argument("--run", action="store_true", help="向配置的内部模型网关发送评价请求")
+    parser.add_argument(
+        "--run", action="store_true", help="仅对显式选择的模型引擎发送评价请求，local 始终离线"
+    )
     args = parser.parse_args()
     try:
         options = dict(
