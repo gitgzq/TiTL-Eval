@@ -1,0 +1,214 @@
+"""All observations, logs and model receipts in this file are synthetic."""
+
+import json
+import os
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+from importlib.util import find_spec
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+
+from titl_eval import gateway
+from titl_eval.models import read_json
+from titl_eval.scorecard import from_logs, main, render, retrospective, score
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+READY = find_spec("httpx") and find_spec("tiktoken")
+ENV = {"TITL_BASE_URL": "https://test.invalid/v1", "TITL_API_KEY": "private", "TITL_MODEL": "stub"}
+
+
+def session(i=1):
+    return {**read_json(EXAMPLES / "fluency.json"), "id": f"secret-session-{i}"}
+
+
+def point(value):
+    return {"label": "example", "value": value}
+
+
+def replay():
+    return read_json(EXAMPLES / "scorecard.json")
+
+
+def fake_response(client, cfg, job):
+    assert all(set(m) == {"role", "content"} for m in job.messages)
+    result = {
+        "status": "ok",
+        "model": "stub",
+        "usage": {"input": 256, "output": 8, "total": 264},
+        "cached_input_tokens": 250,
+    }
+    if job.context.get("judge"):
+        return {
+            **result,
+            "new": [{"quote": "limit of 3 retries", "value": 1, "reason": "new limit"}],
+            "excluded": [],
+        }
+    assert all("3 retries" not in m["content"] for m in job.messages)
+    return {**result, "prediction": "Check the timeout"}
+
+
+class ScorecardTests(TestCase):
+    def test_annotated_trial_requires_explicit_input_and_reverses_profile(self):
+        card = score(retrospective(replay()))
+        self.assertEqual((card["F"], card["C"], card["S"]), (100, 50, 69))
+        self.assertEqual((card["weight_F"], card["weight_C"]), (38, 62))
+        self.assertEqual((card["qualified_habits"], card["included_habits"]), (0, 2))
+        self.assertIsNone(card["metrics"]["rules"]["score"])
+        self.assertIn("非盲测", render(card))
+        self.assertNotIn("明确指出应将五次", render(card))
+        self.assertFalse(card["calibrated"])
+        with self.assertRaises(ValueError):
+            from_logs([replay()])
+
+    def test_turn_means_not_point_means_and_missing_not_zero(self):
+        data = replay()
+        data["observations"][0]["c"] = [point(2), point(2), point(-1)]
+        data["observations"][1]["c"] = []
+        data["observations"].append({"id": "unknown", "note": "no judgment", "f": {"rules": None}})
+        card = score(retrospective(data), "research")
+        self.assertEqual((card["weight_F"], card["weight_C"]), (31, 69))
+        self.assertEqual((card["resolved"], card["empty_turns"], card["points"]), (2, 1, 3))
+        self.assertEqual((card["C"], card["S"]), (25, 48.25))
+        self.assertAlmostEqual(card["one_step_drop"], 69 / 12)
+        self.assertEqual(card["metrics"]["rules"]["unknown"], 1)
+        self.assertEqual(card["distribution"], {"-1": 1, "0": 0, "1": 0, "2": 2})
+
+    def test_floor_and_missing(self):
+        data = replay()
+        del data["observations"][1]["c"]
+        self.assertIsNone(score(retrospective(data))["S"])
+        data["observations"][1]["c"] = [point(-1)]
+        card = score(retrospective(data))
+        self.assertEqual((card["C"], card["S"]), (0, 38))
+        data["observations"][0]["f"] = {}
+        self.assertIsNone(score(retrospective(data))["S"])
+
+    def test_invalid_annotations(self):
+        data = replay()
+        for bad in [True, -2, 3, None, "1"]:
+            data["observations"][1]["c"] = [point(bad)]
+            with self.assertRaises(ValueError):
+                retrospective(data)
+        for bad in [{"id": "brief"}, {"f": {"misspelled": True}}, {"f": {"rules": 1}}]:
+            data = replay()
+            data["observations"][1].update(bad)
+            with self.assertRaises(ValueError):
+                retrospective(data)
+
+    def test_default_no_network_no_raw_prompt_and_underpowered(self):
+        with (
+            patch("socket.socket", side_effect=AssertionError),
+            patch.object(gateway, "settings", side_effect=AssertionError),
+        ):
+            small = score(from_logs([session()]))
+            page = render(small)
+        self.assertEqual(small["metrics"]["exact_fixes"]["score"], 100)
+        self.assertIsNone(small["F"])
+        self.assertIsNone(small["S"])
+        self.assertEqual(small["calls"], 0)
+        for marker in ("secret-session-", "client.py", "3 retries", "git push"):
+            self.assertNotIn(marker, page + json.dumps(small))
+        with self.assertRaises(ValueError):
+            from_logs([session(), session()])
+
+    def test_only_qualified_habits(self):
+        batch = from_logs([session(i) for i in range(20)])
+        self.assertEqual(score(batch)["F"], 100)
+        batch["habits"]["say_what_you_need"].update(enough=False, rate=0)
+        self.assertEqual(score(batch)["F"], 100)
+        self.assertIsNone(score(batch)["S"])
+        self.assertIsNone(score(from_logs([session(i) for i in range(19)]))["F"])
+
+    def test_cli_writes_without_overwriting_and_escapes_metadata(self):
+        with (
+            TemporaryDirectory() as d,
+            redirect_stdout(StringIO()) as stream,
+            redirect_stderr(StringIO()),
+        ):
+            out = Path(d) / "one.html"
+            args = [
+                str(EXAMPLES / "scorecard.json"),
+                "--retrospective",
+                "--label",
+                "<script>",
+                "-o",
+                str(out),
+            ]
+            self.assertEqual(main(args), 0)
+            self.assertEqual(json.loads(stream.getvalue())["S"], 69)
+            self.assertIn("&lt;script&gt;", out.read_text(encoding="utf-8"))
+            with self.assertRaises(SystemExit):
+                main(args)
+            with self.assertRaises(SystemExit):
+                main([*args, "--run"])
+
+    def test_default_output(self):
+        here = Path.cwd()
+        with TemporaryDirectory() as d, redirect_stdout(StringIO()) as stream:
+            try:
+                os.chdir(d)
+                main([str(EXAMPLES / "fluency.json")])
+                path = Path(json.loads(stream.getvalue())["output"])
+                self.assertTrue(path.is_file())
+                self.assertEqual(path.parent, Path("reports"))
+            finally:
+                os.chdir(here)
+
+    @skipUnless(READY, "optional gateway dependencies")
+    @patch.dict(os.environ, ENV)
+    @patch.object(gateway, "request", fake_response)
+    def test_gateway_and_reused_receipts_match(self):
+        raw = session()
+        clean = {key: raw[key] for key in ("id", "messages")}
+        saved = gateway.analyze(clean, engine="delta", run=True, budget_tokens=500)
+        live = score(from_logs([raw], run=True, budget_tokens=500))
+        self.assertEqual((live["calls"], live["fresh_tokens"], live["total_tokens"]), (2, 28, 528))
+        self.assertEqual(live["C"], 50)
+        self.assertIsNone(live["S"])
+        sessions = [session(i) for i in range(20)]
+        receipts = [{**saved, "session_id": s["id"]} for s in sessions]
+        with patch.object(gateway, "settings", side_effect=AssertionError):
+            reused = score(from_logs(sessions, saved=receipts), "research")
+        self.assertEqual((reused["F"], reused["C"], reused["S"]), (100, 50, 65.5))
+        self.assertEqual((reused["calls"], reused["resolved"]), (0, 20))
+        self.assertNotIn("Check the timeout", render(reused))
+        for invalid in [
+            [],
+            [saved, saved],
+            [{**saved, "session_id": "elsewhere"}],
+            [{**saved, "status": "incomplete"}],
+        ]:
+            with self.assertRaises(ValueError):
+                from_logs([raw], saved=invalid)
+        for change in [dict(message_id="u1"), dict(new=[]), dict(status="cache_miss")]:
+            invalid = deepcopy(saved)
+            invalid["delta"]["turns"][0].update(change)
+            with self.assertRaises(ValueError):
+                from_logs([raw], saved=[invalid])
+        raw["messages"][2]["content"] = "Unrelated"
+        with self.assertRaises(ValueError):
+            from_logs([raw], saved=[saved])
+
+    @skipUnless(READY, "optional gateway dependencies")
+    @patch.dict(os.environ, ENV)
+    @patch.object(gateway, "request", side_effect=AssertionError)
+    def test_no_budget(self, _request):
+        card = score(from_logs([session()], run=True, budget_tokens=0))
+        self.assertEqual((card["calls"], card["eligible"], card["resolved"]), (0, 1, 0))
+        self.assertIsNone(card["C"])
+
+    @skipUnless(READY, "optional gateway dependencies")
+    @patch.dict(os.environ, ENV)
+    def test_cold_cache_stops_batch(self):
+        def cold(*args):
+            return {**fake_response(*args), "cached_input_tokens": 0}
+
+        with patch.object(gateway, "request", side_effect=cold) as send:
+            card = score(from_logs([session(1), session(2)], run=True, budget_tokens=500))
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(card["mode"], "incomplete")
+        self.assertIsNone(card["C"])
+        self.assertIn("暂停合成", render(card))

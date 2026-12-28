@@ -6,6 +6,7 @@ from examples.verify_quote import validate
 from titl_eval.__main__ import render
 from titl_eval.evaluate import evaluate, fluency, marginal
 from titl_eval.models import Profile, Review, profiles, read_json
+from titl_eval.scorecard import retrospective, score
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -110,19 +111,15 @@ class ReviewTests(unittest.TestCase):
     def test_profiles_and_readme_match(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertEqual(len(self.table), 12)
+        batch = retrospective(read_json(ROOT / "examples/scorecard.json"))
+        self.assertLess(text.index("AI 使用能力 $"), text.index("边际认知贡献 $"))
         for key, p in self.table.items():
-            row = (
-                "| "
-                + p.label
-                + " | "
-                + chr(96)
-                + key
-                + chr(96)
-                + " | "
-                + " | ".join(f"{x}%" for x in p.weights)
-                + " |"
-            )
+            wc, wf = p.weights
+            row = f"| {p.label} | `{key}` | {wf}% | {wc}% |"
             self.assertIn(row, text)
+            card = score(batch, key)
+            self.assertEqual((card["weight_F"], card["weight_C"]), (wf, wc))
+            self.assertAlmostEqual(card["S"], wf + wc / 2)
 
     def test_invalid_weights(self):
         for bad in [[0, 0], [50], [50, 50, 0], [-1, 101], [True, 99]]:

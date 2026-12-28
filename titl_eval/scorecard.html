@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>TiTL · AI 协作评估报告</title>
+<style>
+@page { size:A4; margin:0 }
+* { box-sizing:border-box }
+:root { --ink:#142f42; --dim:#506675; --line:#d9e3e7; --f:#007669; --c:#a24715; --sand:#fff4e6 }
+body { margin:0; background:#e6edf0; color:var(--ink); font:14px/1.6 Arial,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums; -webkit-print-color-adjust:exact; print-color-adjust:exact }
+main { width:210mm; min-height:296mm; padding:36px 42px 26px; margin:18px auto; background:white; display:flex; flex-direction:column }
+h1,h2,h3,p { margin:0 }
+.flex { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.top { border-bottom:2px solid var(--ink); padding-bottom:10px; font-size:13px; font-weight:600 }
+.brand { font:800 24px Arial; letter-spacing:-1px; margin-right:12px }
+.tone { color:var(--dim) }
+.tag { color:#8d410e; background:var(--sand); padding:3px 11px; font-size:12px; font-weight:700; border-radius:3px }
+h1 { margin:18px 0 4px; font-size:30px; line-height:1.35; letter-spacing:1px }
+.meta { color:var(--dim); font-size:13px; display:flex; flex-wrap:wrap; gap:6px 18px; overflow-wrap:anywhere }
+.hero { margin:20px 0 12px; padding:19px 24px 18px; background:var(--ink); color:white; display:grid; grid-template-columns:31% 34% 35% }
+.unit { border-left:1px solid #536b7a; padding-left:27px }
+.hero p { color:#c8d9e3; font-size:13px }
+.hero strong { display:inline-block; font:bold 44px/1.18 Arial,sans-serif; letter-spacing:-1px; margin:6px 0 }
+.hero .total strong { font-size:55px; margin:0 }
+.hero small { font-size:15px; color:#d0e3ec }
+.hero b { font-size:15px }
+.hero .f { color:#83e4d3 }
+.hero .c { color:#ffc79e }
+.formula { font-size:13px; display:flex; justify-content:space-between; color:var(--dim); gap:8px }
+.formula b { color:var(--ink) }
+.detail { margin:23px 0 20px; display:grid; grid-template-columns:1.12fr 1fr; gap:29px }
+h2 { font-size:18px; padding-top:8px; border-top:3px solid; line-height:1.5; margin-bottom:4px }
+.f { color:var(--f) }
+.c { color:var(--c) }
+h2 span { float:right; font-size:12px; color:var(--dim); font-weight:400; padding-top:6px }
+.hint { font-size:12.5px; color:var(--dim); line-height:1.6 }
+table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px }
+th,td { border-bottom:1px solid var(--line); padding:5px 0; line-height:20px; text-align:right }
+th { font-size:12px; font-weight:500; color:var(--dim); background:#f0f5f6 }
+td:first-child,th:first-child { text-align:left; padding-left:6px }
+td:last-child,th:last-child { padding-right:6px }
+td:last-child { font-weight:700 }
+tr.missing td { color:#677b87; font-weight:400 }
+tr.used td:last-child { color:var(--f) }
+.detail .legend { font-size:12px; margin-top:8px; color:var(--dim) }
+.hist td { padding:5px 3px }
+.hist td:first-child { text-align:center; width:16%; font-weight:bold; color:var(--c) }
+.hist td:nth-child(2) { text-align:left }
+.hist td:nth-child(3) { width:30% }
+.bar { height:6px; background:#edf1f2; display:block }
+.bar i { background:#b85824; display:block; height:100% }
+.sub { margin:13px 0 6px; display:flex; justify-content:space-between; color:var(--dim); font-size:13px }
+.sub b { color:var(--ink) }
+.ex { display:flex; justify-content:space-between; line-height:1.85; gap:5px; font-size:13px; overflow-wrap:anywhere }
+.ex strong { color:var(--c); flex:none }
+.proof { padding:12px 15px; background:#f0f6f7; font-size:13px; line-height:1.75; overflow-wrap:anywhere }
+.proof p+p { margin-top:4px }
+.proof b { margin-right:12px }
+.decision { margin-top:20px; border-left:4px solid var(--ink); padding-left:14px }
+.decision h3 { font-size:17px; margin-bottom:4px }
+.decision p { font-size:13.5px; margin-top:3px; color:#304b5d }
+.decision strong { color:var(--c) }
+footer { margin-top:auto; padding-top:16px; font-size:11.5px; color:var(--dim) }
+footer>div { padding-top:9px; border-top:1px solid #afc1ca }
+footer p { margin-top:3px }
+@media print {
+ body { background:white }
+ main { margin:0 auto }
+ .compact { padding:26px 36px 18px }
+ .compact h1 { margin-top:8px }
+ .compact .hero { margin:12px 0 8px; padding:12px 20px }
+ .compact .detail { margin:14px 0 10px }
+ .compact .ex { line-height:1.58 }
+ .compact .decision { margin-top:12px }
+ .compact footer { padding-top:9px }
+}
+@media screen and (max-width:800px) {
+ main { width:100%; margin:0; padding:22px 5%; min-height:0 }
+ .hero { padding:16px 12px; gap:0; grid-template-columns:30% 34% 36% }
+ .hero strong,.hero .total strong { font-size:clamp(23px,7vw,40px); margin:4px 0 }
+ .hero small { display:none }
+ .hero b,.hero p { font-size:clamp(10px,2.7vw,13px) }
+ .unit { padding-left:8px }
+ .top { font-size:11px }
+ .brand { font-size:21px; margin-right:6px }
+ .tag { padding:2px 5px; font-size:11px }
+ .formula { flex-wrap:wrap; font-size:12px }
+ .meta { gap:4px 10px }
+}
+@media screen and (max-width:690px) {
+ .detail { grid-template-columns:1fr }
+ .hero .unit p span { display:block }
+ .decision h3 { font-size:clamp(14px,3.9vw,17px) }
+}
+</style>
+</head>
+{% set retro = mode == "retrospective" %}
+{% set names = {"retrospective":"回顾试算 · 非盲测","gateway":"网关日志 · 待复核","reuse":"复用对照 · 待复核","local":"本地预览 · 未运行对照","incomplete":"网关中断 · 暂停合成"} %}
+<body>
+<main{% if compact %} class="compact"{% endif %}>
+<header>
+  <div class="flex top">
+    <div><span class="brand">TiTL</span><span class="tone">人机协作研究</span></div>
+    <span class="tag">{{ names[mode] }}</span>
+  </div>
+  <h1>AI 协作评估报告</h1>
+  <div class="meta">
+    {% if label %}<b>{{ label }}</b>{% endif %}
+    <span>{{ department }}</span>{% if period %}<span>{{ period }}</span>{% endif %}
+    <span>{{ count }} {{ "条选取的用户输入" if retro else "个会话" }}</span>
+  </div>
+</header>
+<section class="hero">
+  <div class="total"><b>加权总分 S</b><div><strong>{{ S|num }}</strong><small> / 100</small></div>
+    <p>{{ "试算值 · 未校准" if S is not none else "证据不足，暂不合成" }}</p>
+  </div>
+  <div class="unit"><b class="f">F　AI 使用能力</b><div><strong>{{ F|num }}</strong></div>
+    <p>权重 {{ weight_F }}% <span>计入 {{ weighted_F|num }} 分</span></p>
+  </div>
+  <div class="unit"><b class="c">C　边际认知贡献</b><div><strong>{{ C|num }}</strong></div>
+    <p>权重 {{ weight_C }}% <span>计入 {{ weighted_C|num }} 分</span></p>
+  </div>
+</section>
+<div class="formula">
+  <b>S = {{ weight_F }}% × F + {{ weight_C }}% × C</b>
+  {% if S is not none %}<span>按未舍入值加权，展示到小数点后一位</span>
+  {% else %}<span>缺失分数以「—」表示，不按零分处理</span>{% endif %}
+</div>
+<section class="detail">
+  <div>
+    <h2 class="f">F　协作行为<span>纳入 {{ included_habits }} / 8 项</span></h2>
+    <p class="hint">{{ "按行为命中率计分，可观察的各项等权平均。" if retro else "达标项的命中率等权平均，绿色分数为可纳入项。" }}</p>
+    <table>
+      <thead><tr><th>行为指标</th><th>命中 / 可判定</th><th>未知</th><th>得分</th></tr></thead>
+      <tbody>
+      {% for h in metrics.values() %}
+      <tr class="{{ 'missing' if not h.n else 'used' if h.included else '' }}">
+        <td>{{ h.label }}</td><td>{% if h.n %}{{ h.hits }} / {{ h.n }}{% else %}—{% endif %}</td>
+        <td>{{ h.unknown if h.unknown or h.n else '—' }}</td><td>{{ h.score|num }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="legend">每项至少 20 次可判定、覆盖率至少 80%。<br>达到门槛的有 {{ qualified_habits }} 项，常规合成至少需要 2 项。</p>
+  </div>
+  <div>
+    <h2 class="c">C　新增判断<span>{{ points }} 条判断</span></h2>
+    <p class="hint">
+      {% if retro %}有 {{ resolved }} 轮回放，原对话的可评轮数未知。
+      {% elif not eligible %}没有可评的后续用户发言。
+      {% else %}已评 {{ resolved }} / {{ eligible }} 轮，其中 {{ empty_turns }} 轮没有新增判断。{% endif %}
+    </p>
+    <table class="hist">
+      <thead><tr><th>分值</th><th style="text-align:left">判断价值</th><th>占比</th><th>条数</th></tr></thead>
+      <tbody>
+      {% for value, desc in [(-1,"误导判断"),(0,"无实质增量"),(1,"有用的想法"),(2,"具体且有依据")] %}
+        {% set qty = distribution[value|string] %}
+        <tr><td>{{ '%+d'|format(value) if value else '0' }}</td><td>{{ desc }}</td>
+          <td><span class="bar"><i style="width:{{ 100*qty/points if points else 0 }}%"></i></span></td>
+          <td>{{ qty if resolved else '—' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="sub"><b>每轮判断均分</b><b>{{ '%.2f'|format(turn_mean) if turn_mean is not none else '—' }} / 2</b></div>
+    {% if retro and examples %}
+      {% for item in examples %}
+      <div class="ex"><span>{{ item.label }}</span><strong>{{ '%+d'|format(item.value) if item.value else 0 }}</strong></div>
+      {% endfor %}
+    {% elif mode == 'local' %}
+      <p class="hint">仅离线统计 F。导入同批次的对照结果，或在授权的网关上运行预测与判分，才能评估 C。</p>
+    {% elif mode == 'incomplete' %}
+      <p class="hint">本批存在未完成的对照或计费异常。先核查网关回执，再复核 C 和总分。</p>
+    {% else %}
+      <p class="hint">排除操作指令、历史已知内容和模型预测覆盖的部分。只对剩余判断计分。</p>
+    {% endif %}
+    <p class="legend">各轮先取均值，再按轮等权平均。已评但无新增记 0。均分乘 50，结果限定在 0 至 100。</p>
+  </div>
+</section>
+<section class="proof">
+  {% if retro %}
+    {% if metrics.say_what_you_need.n %}<p><b class="f">需求标准</b>在同一次任务说明中交代目标、限制和验收条件，三者齐全才算命中。</p>{% endif %}
+    {% if example_f %}<p><b class="f">行为实例</b>{{ example_f }}</p>{% endif %}
+    {% if prediction %}<p><b class="c">预测摘要</b>{{ prediction }}</p>{% endif %}
+    <p><b>证据限制</b>F 来自选取的片段标注，C 来自事后回放，缺少独立盲测。无法据此推断长期表现。</p>
+  {% else %}
+    <p><b>证据范围</b>只统计可见的协作行为和已判定的发言。中文识别和工具事件完整性需抽查。</p>
+    <p><b>本次调用</b>模型请求 {{ calls }} 次。{% if not calls %}本次新增 0 个模型 token，未计既往评分成本。{% else %}总计 {{ total_tokens if total_tokens is not none else '未知' }} token，扣除缓存读取后为 {{ fresh_tokens if fresh_tokens is not none else '未知' }}。{% endif %}</p>
+  {% endif %}
+</section>
+<section class="decision">
+  <h3>{{ "建议先验证评分稳定性，暂不用于定薪或排名" if S is not none else "建议先补齐证据，暂不用于定薪或排名" }}</h3>
+  {% if one_step_drop is not none and one_step_drop >= 0.05 %}
+  <p>将一条正向判断下调一级，总分最多下降 <strong>{{ one_step_drop|num }} 分</strong>，从 {{ S|num }} 降至 {{ (S-one_step_drop)|num }} 分。</p>
+  {% elif F is none %}
+  <p>本批可纳入的行为指标不足两项。应补采同类任务的完整记录，包括核验和发布事件。</p>
+  {% elif C is none %}
+  <p>尚无完整的认知贡献对照结果。请检查可评轮次、预算与模型回执。</p>
+  {% else %}
+  <p>先核对有分歧的判断及其证据，再检查权重变化对综合分的影响。</p>
+  {% endif %}
+  <p>试点时固定模型和预算，随机抽取同类任务，由独立评审盲评交付物，检验分数与质量是否一致。</p>
+</section>
+<footer>
+  <div class="flex"><b>TiTL Eval　/　评分口径 v1</b><span>内部评估　　 1 / 1</span></div>
+  <p>F 参考 AI Fluency 2.1.0，C 采用 TiTL Delta 的语义差集。百分制换算和岗位权重均为项目试行规则。</p>
+</footer>
+</main>
+</body>
+</html>

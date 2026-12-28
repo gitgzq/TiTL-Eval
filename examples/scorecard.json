@@ -1,0 +1,20 @@
+{
+  "kind": "retrospective",
+  "profile": "engineering",
+  "label": "模拟任务 · 重试策略",
+  "example_f": "指出默认五次过多，要求限制为三次。",
+  "prediction": "先检查网络请求的超时设置。",
+  "observations": [
+    {
+      "id": "brief",
+      "note": "限定文件、目标和通过测试的要求。",
+      "f": {"say_what_you_need": true}
+    },
+    {
+      "id": "fix",
+      "note": "明确指出应将五次改为三次。",
+      "f": {"exact_fixes": true},
+      "c": [{"label": "提出重试上限，等待验证", "value": 1}]
+    }
+  ]
+}
