@@ -146,6 +146,8 @@ class GatewayTests(unittest.TestCase):
     def replay(self, bodies, **kwargs):
         import httpx
 
+        kwargs.setdefault("engine", "both")
+
         log = []
 
         def respond(request):
@@ -227,7 +229,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_independent_outcome_only(self):
         review = Review.model_validate(read_json(ROOT / "examples/quote.json"))
-        r = analyze(sample(), review=review)
+        r = analyze(sample(), review=review, engine="both")
         self.assertEqual(r["marginal"]["delta"], 1)
         self.assertTrue(r["marginal"]["synthetic"])
         self.assertEqual(r["status"], "preview")
@@ -238,14 +240,18 @@ class GatewayTests(unittest.TestCase):
 
     def test_budget_skips_before_contact(self):
         with patch("titl_eval.gateway.settings", side_effect=AssertionError):
-            r = analyze(sample(), run=True, budget_tokens=1)
+            r = analyze(sample(), run=True, budget_tokens=1, engine="both")
         self.assertEqual(r["status"], "over_budget")
         self.assertEqual(r["attempted_requests"], 0)
         self.assertNotIn("hva", r)
 
     def test_cost_table(self):
         for n, cf, hva in [(20000, 4822, 118530), (25000, 5322, 146030), (30000, 5822, 173530)]:
-            plan = analyze(synthetic(n))["plan"]
+            offline = analyze(synthetic(n), run=True, budget_tokens=0)
+            self.assertEqual(offline["status"], "ok")
+            self.assertEqual(offline["local"]["user_turns"], 10)
+            self.assertEqual(offline["evaluation_usage"]["extra_tokens"], 0)
+            plan = analyze(synthetic(n), engine="both")["plan"]
             self.assertEqual(plan["original_tokens"], n)
             self.assertEqual(plan["engines"]["codefluent"]["input_text_tokens"], cf)
             self.assertEqual(plan["engines"]["hva"]["input_text_tokens"], hva)
