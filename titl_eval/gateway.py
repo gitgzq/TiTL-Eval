@@ -4,12 +4,16 @@ import argparse
 import hashlib
 import json
 import os
+import sys
+from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import compact
 from .evaluate import marginal
 from .hva_core import validate_dialogue
-from .models import EvaluationUsage, Review, read_json
+from .models import EvaluationUsage, Review, parse_json, read_json
 from .signals import CF, HVA, jobs, provenance, summarize_hva, validate
 
 
@@ -113,7 +117,8 @@ def request(client, cfg, job):
         if choice.get("finish_reason") not in (None, "stop"):
             return row
         content = choice["message"]["content"]
-        row.update(validate(job, json.loads(content)))
+        check = compact.validate if job.engine == compact.ENGINE else validate
+        row.update(check(job, parse_json(content)))
         row["status"] = "ok"
     except (
         httpx.HTTPError,
@@ -149,9 +154,11 @@ def analyze(
     review: Review | None = None,
 ):
     """Call once for a completed, deduplicated, de-identified session. Returns JSON data."""
-    if not 0 <= sample_pct <= 100 or (budget_tokens is not None and budget_tokens < 0):
+    if not 0 <= sample_pct <= 100 or (
+        budget_tokens is not None and (type(budget_tokens) is not int or budget_tokens < 0)
+    ):
         raise ValueError("Invalid sample rate or budget")
-    if engine not in ("both", HVA, CF):
+    if engine not in ("both", HVA, CF, compact.ENGINE):
         raise ValueError("Unknown evaluator")
     session = validate_dialogue(session)
     if not any(m["role"] == "user" and m["content"].strip() for m in session["messages"]):
@@ -173,8 +180,17 @@ def analyze(
     if bucket >= (2**64) * sample_pct / 100:
         report["status"] = "not_sampled"
         return report
-    work = list(jobs(session, engine))
-    estimate = report["plan"] = plan(session, work)
+    if engine == compact.ENGINE:
+        job, estimate = compact.prepare(session, budget_tokens)
+        report["plan"] = estimate
+        report["overrun"] = None
+        if job is None:
+            report["status"] = "over_budget"
+            return report
+        work = [job]
+    else:
+        work = list(jobs(session, engine))
+        estimate = report["plan"] = plan(session, work)
     if budget_tokens is not None and estimate["estimated_reservation"] > budget_tokens:
         report["status"] = "over_budget"
         return report
@@ -190,8 +206,8 @@ def analyze(
         for job in work:
             row = request(client, cfg, job)
             rows.append(row)
-            if job.engine == CF:
-                report[CF] = row
+            if job.engine in (CF, compact.ENGINE):
+                report[job.engine] = row
             # Stop after transport/API failure; the next prefix may be even larger.
             if row["status"] == "request_failed":
                 break
@@ -206,11 +222,13 @@ def analyze(
                 "usage": None,
             }
         )
-    if engine != CF:
+    if engine in ("both", HVA):
         report[HVA] = summarize_hva([r for r in rows if r["engine"] == HVA])
     report["status"] = "ok" if all(r["status"] == "ok" for r in rows) else "incomplete"
     if all(r["usage"] is not None for r in attempts):
         total = sum(r["usage"]["total"] for r in attempts)
+        if engine == compact.ENGINE:
+            report["overrun"] = total > estimate["budget_tokens"]
         report["evaluation_usage"] = EvaluationUsage(
             source="measured",
             original_tokens=estimate["original_tokens"],
@@ -222,32 +240,110 @@ def analyze(
     return report
 
 
+def process_lines(lines, output, **options):
+    """One output per nonempty input line. Deduplicate within this invocation only."""
+    if options.get("run"):
+        settings()
+    counts = Counter()
+    seen = {}
+    attempted = original = measured = missing = overruns = reserved = planned = 0
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            data = parse_json(line)
+            sid = data["id"]
+            if not isinstance(sid, str):
+                raise ValueError("Invalid ID")
+            digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest()
+            if sid in seen:
+                status = "duplicate" if digest == seen[sid] else "id_conflict"
+                row = {"session_id": sid, "status": status}
+            else:
+                row = analyze(data, **options)
+                seen[sid] = digest
+        except (ValueError, KeyError, TypeError, RecursionError):
+            # Invalid records can contain raw prompts or malformed identifiers.
+            row = {"status": "invalid_input"}
+        counts[row["status"]] += 1
+        if row["status"] in ("preview", "ok", "incomplete"):
+            reserved += row["plan"]["estimated_reservation"]
+            planned += row["plan"]["original_tokens"]
+        if row.get("attempted_requests"):
+            attempted += row["attempted_requests"]
+            original += row["plan"]["original_tokens"]
+            if row["evaluation_usage"] is None:
+                missing += 1
+            else:
+                measured += row["evaluation_usage"]["extra_tokens"]
+            overruns += row.get("overrun") is True
+        print(
+            json.dumps({"line": number, **row}, allow_nan=False, ensure_ascii=False),
+            file=output,
+            flush=True,
+        )
+    return {
+        "status_counts": dict(counts),
+        "estimated_reservation": reserved,
+        "original_tokens_planned": planned,
+        "estimated_reservation_pct": round(100 * reserved / planned, 4) if planned else None,
+        "attempted_requests": attempted,
+        "original_tokens_attempted": original,
+        "missing_usage_sessions": missing,
+        "compact_overruns": overruns,
+        "measured_tokens": measured if attempted and not missing else None,
+        "measured_overhead_pct": round(100 * measured / original, 4)
+        if original and not missing
+        else None,
+        "needs_attention": bool(
+            missing
+            or overruns
+            or counts["incomplete"]
+            or counts["id_conflict"]
+            or counts["invalid_input"]
+        ),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="TiTL Eval · 会话评价，默认仅估算")
-    parser.add_argument("session", type=Path, help="去标识会话 JSON")
+    parser.add_argument("session", type=Path, help="去标识会话 JSON，批量模式可用 - 读标准输入")
+    parser.add_argument("--jsonl", action="store_true", help="每行一份会话，汇总输出至 stderr")
     parser.add_argument("--review", type=Path, help="可选的既有独立验收 JSON，按任务 ID 匹配")
-    parser.add_argument("--engine", choices=["both", HVA, CF], default="both")
+    parser.add_argument("--engine", choices=["both", HVA, CF, compact.ENGINE], default="both")
     parser.add_argument(
         "--sample-pct", type=float, default=100, help="按任务 ID 稳定抽样，0 到 100"
     )
-    parser.add_argument("--budget-tokens", type=int, help="预估输入及输出配额合计超出就跳过")
+    parser.add_argument(
+        "--budget-tokens", type=int, help="单任务绝对预算。compact 省略时按正文的 5%% 预检"
+    )
     parser.add_argument("--run", action="store_true", help="向配置的内部模型网关发送评价请求")
     args = parser.parse_args()
     try:
-        result = analyze(
-            read_json(args.session),
+        options = dict(
             engine=args.engine,
             run=args.run,
             budget_tokens=args.budget_tokens,
             sample_pct=args.sample_pct,
             review=Review.model_validate(read_json(args.review)) if args.review else None,
         )
+        if args.jsonl:
+            source = (
+                nullcontext(sys.stdin)
+                if str(args.session) == "-"
+                else args.session.open(encoding="utf-8")
+            )
+            with source as lines:
+                summary = process_lines(lines, sys.stdout, **options)
+            print(json.dumps(summary, ensure_ascii=False), file=sys.stderr)
+            return 2 if summary["needs_attention"] else 0
+        result = analyze(read_json(args.session), **options)
     except ImportError:
         parser.error("请安装可选依赖 pip install '.[gateway]'")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
-    return 2 if result["status"] == "incomplete" else 0
+    return 2 if result["status"] == "incomplete" or result.get("overrun") else 0
 
 
 if __name__ == "__main__":

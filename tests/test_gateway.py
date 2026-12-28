@@ -4,11 +4,13 @@ import json
 import os
 import unittest
 from importlib.util import find_spec
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from titl_eval import compact
 from titl_eval.codefluent_core import BEHAVIORS
-from titl_eval.gateway import analyze, settings
+from titl_eval.gateway import analyze, process_lines, settings
 from titl_eval.models import Review, read_json
 from titl_eval.signals import cf_job, hva_jobs, validate
 
@@ -248,6 +250,165 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(plan["engines"]["codefluent"]["input_text_tokens"], cf)
             self.assertEqual(plan["engines"]["hva"]["input_text_tokens"], hva)
             self.assertEqual(plan["estimated_reservation"], cf + hva + 11 * 1024)
+
+    def test_compact_single_call(self):
+        raw = {"h": [[1, 3, "报价应含运费", "已含运费"]], "b": [0, 1] + [0] * 9}
+        log, r = self.replay([raw], engine="compact", budget_tokens=1200)
+        self.assertEqual(len(log), 1)
+        self.assertEqual(log[0]["max_tokens"], compact.OUTPUT)
+        self.assertEqual(r["compact"]["contribution_examples"][0]["uptake"]["message_id"], "a1")
+        self.assertEqual(r["compact"]["behavior_message_ids"]["clarifying_goals"], "u1")
+        self.assertIsNone(r["compact"]["behavior_message_ids"]["providing_feedback"])
+        self.assertEqual(r["compact"]["observed_behavior_count"], 1)
+        self.assertEqual(r["evaluation_usage"]["extra_tokens"], 1150)
+        self.assertFalse(r["overrun"])
+        self.assertIsNone(r["marginal"]["delta"])
+        self.assertNotIn("codefluent", r)
+        self.assertNotIn("hva", r)
+
+    def test_compact_excess_usage_flagged(self):
+        _, r = self.replay([{"h": [], "b": [0] * 11}], engine="compact", budget_tokens=900)
+        self.assertTrue(r["overrun"])
+        self.assertEqual(r["status"], "ok")
+
+    def test_tiny_budget_never_falls_back(self):
+        with patch("titl_eval.gateway.settings", side_effect=AssertionError):
+            r = analyze(sample(), run=True, engine="compact")
+        self.assertEqual(r["status"], "over_budget")
+        self.assertEqual(r["attempted_requests"], 0)
+        self.assertIsNone(r["evaluation_usage"])
+
+    def test_compact_rejects_fabricated_evidence(self):
+        job, _ = compact.prepare(sample(), 1200)
+        for h in [
+            [[1, 3, "编造", None]],
+            [[1, 1, "报价", "不存在"]],
+            [[2, 2, "谢谢", "合计"]],
+            [[2, 4, "报价", None]],
+            [[1, 7, "运费", None]],
+            [[True, 1, "运费", None]],
+            [[1, 1, "运费", None], [1, 1, "运费", None]],
+        ]:
+            with self.assertRaises(ValueError):
+                compact.validate(job, {"h": h, "b": [0] * 11})
+        for b in [[0] * 10, [True] + [0] * 10, [3] + [0] * 10, [-1] + [0] * 10]:
+            with self.assertRaises(ValueError):
+                compact.validate(job, {"h": [], "b": b})
+
+    def test_compact_citations_must_be_in_sent_fragments(self):
+        s = sample()
+        s["messages"][0]["content"] = "开头" * 200 + "隐蔽证据" + "末尾" * 200
+        job, _ = compact.prepare(s, 760)
+        self.assertNotIn("隐蔽证据", job.messages[-1]["content"])
+        with self.assertRaises(ValueError):
+            compact.validate(job, {"h": [[1, 3, "隐蔽证据", None]], "b": [0] * 11})
+
+    def test_skips_system_and_tools_and_external_ids(self):
+        s = sample()
+        s["messages"].insert(1, {"id": "secret-id", "role": "system", "content": "secret system"})
+        s["messages"].insert(2, {"id": "t0", "role": "tool", "content": "secret data"})
+        s["messages"][0]["id"] = "secret-user-id"
+        job, _ = compact.prepare(s, 1000)
+        self.assertNotIn("secret", str(job.messages))
+        self.assertNotIn(s["id"], str(job.messages))
+        self.assertEqual(job.context[1][0].reply["id"], "a1")
+
+    def test_compact_costs(self):
+        for n, expected, pct in [(20000, 985, 12.5), (25000, 1235, 16.4), (30000, 1495, 19.33)]:
+            report = analyze(synthetic(n), engine="compact")
+            plan = report["plan"]
+            self.assertEqual(plan["estimated_reservation"], expected)
+            self.assertEqual(plan["estimated_reservation"], plan["input_text_tokens"] + 224 + 64)
+            self.assertLessEqual(plan["estimated_reservation"], n // 20)
+            coverage = plan["engines"]["compact"]["coverage"]
+            self.assertEqual(coverage["included_turns"], 10)
+            self.assertEqual(coverage["user_text_pct"], pct)
+            self.assertEqual(coverage["complete_user_turns"], 0)
+            self.assertIsNone(report["evaluation_usage"])
+
+    def test_position_probe_with_and_without_uptake(self):
+        # Tests whether the excerpt includes the figure, not whether a judge understands it.
+        for repeated in (False, True):
+            for i in range(10):
+                s = synthetic(25000)
+                s["messages"][2 * i]["content"] = (
+                    " user" * 120
+                    + " 请纠正上次结果，实际合计为 125.75 元，请按此复核。"
+                    + " user" * 120
+                )
+                if repeated:
+                    s["messages"][2 * i + 1]["content"] = (
+                        " text" * 1100 + " 已修订，实际合计为 125.75 元。" + " text" * 1100
+                    )
+                job, p = compact.prepare(s)
+                self.assertLessEqual(p["estimated_reservation"], p["budget_tokens"])
+                _, user, reply = job.context[i + 1]
+                self.assertTrue(any("125.75" in x for x in user))
+                self.assertEqual(any("125.75" in x for x in reply), repeated)
+
+    def test_partial_turn_coverage_is_explicit(self):
+        s = synthetic(25000)
+        job, p = compact.prepare(s, 800)
+        included = list(job.context)
+        self.assertEqual(included[0], 1)
+        self.assertEqual(included[-1], 10)
+        self.assertLess(len(included), 10)
+        coverage = p["engines"]["compact"]["coverage"]
+        self.assertEqual(coverage["included_turns"], len(included))
+        absent = next(n for n in range(1, 11) if n not in job.context)
+        with self.assertRaises(ValueError):
+            compact.validate(job, {"h": [], "b": [absent] + [0] * 10})
+
+    def test_utf8_and_prompts_with_quotes(self):
+        s = sample()
+        s["messages"][0]["content"] = '测试 "字段"\\ 😺 𠮷 \n' * 200
+        job, p = compact.prepare(s, 900)
+        self.assertLessEqual(p["estimated_reservation"], 900)
+        for part in job.context[1][1]:
+            self.assertNotIn("�", part)
+            self.assertIn(part, s["messages"][0]["content"])
+
+    def test_batch_dedup_and_conflicts(self):
+        lines = [
+            json.dumps(x)
+            for x in [sample(), sample(), {**sample(), "messages": []}, {**sample(), "id": "two"}]
+        ]
+        lines += ['{"secret":"test","secret":"other"}']
+        output = StringIO()
+        summary = process_lines(lines, output, engine="compact", budget_tokens=1000)
+        self.assertEqual(
+            summary["status_counts"],
+            {"preview": 2, "duplicate": 1, "id_conflict": 1, "invalid_input": 1},
+        )
+        self.assertNotIn("secret", output.getvalue())
+        self.assertEqual(len(output.getvalue().splitlines()), 5)
+        self.assertIsNone(summary["measured_tokens"])
+        self.assertTrue(summary["needs_attention"])
+
+    def test_batch_charges_only_once_and_handles_missing_usage(self):
+        import httpx
+
+        def mock(request):
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": '{"h":[],"b":[0,0,0,0,0,0,0,0,0,0,0]}'}}],
+                    "usage": {"prompt_tokens": 770, "completion_tokens": 40},
+                },
+            )
+
+        good = httpx.Client(transport=httpx.MockTransport(mock))
+        bad = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(502)))
+        lines = [json.dumps(sample())] * 2 + [json.dumps({**sample(), "id": "different"})]
+        with patch.dict(os.environ, FAKE_ENV), patch("httpx.Client", side_effect=[good, bad]):
+            summary = process_lines(
+                lines, StringIO(), engine="compact", run=True, budget_tokens=1200
+            )
+        self.assertEqual(summary["attempted_requests"], 2)
+        self.assertEqual(summary["missing_usage_sessions"], 1)
+        self.assertEqual(summary["status_counts"], {"ok": 1, "duplicate": 1, "incomplete": 1})
+        self.assertIsNone(summary["measured_tokens"])
+        self.assertIsNone(summary["measured_overhead_pct"])
 
 
 if __name__ == "__main__":

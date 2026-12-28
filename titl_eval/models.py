@@ -19,6 +19,10 @@ Weight = Annotated[int, Field(ge=0, le=100)]
 
 
 def read_json(path: Path) -> dict:
+    return parse_json(path.read_text(encoding="utf-8"))
+
+
+def parse_json(text: str) -> dict:
     def no_duplicates(pairs):
         obj = {}
         for key, value in pairs:
@@ -30,9 +34,7 @@ def read_json(path: Path) -> dict:
     def invalid(token):
         raise ValueError(f"无效数值 {token}")
 
-    out = json.loads(
-        path.read_text(encoding="utf-8"), object_pairs_hook=no_duplicates, parse_constant=invalid
-    )
+    out = json.loads(text, object_pairs_hook=no_duplicates, parse_constant=invalid)
     if not isinstance(out, dict):
         raise ValueError("输入必须是 JSON 对象")
     return out
