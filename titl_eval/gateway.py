@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import compact, delta, local
+from . import compact, delta, fluency, local
 from .evaluate import marginal
 from .hva_core import validate_dialogue
 from .models import EvaluationUsage, Review, parse_json, read_json
@@ -151,6 +151,20 @@ def with_outcome(sid, review):
     return {**case, "synthetic": review.synthetic, "setup_id": review.setup_id}
 
 
+def _offline_usage():
+    return {
+        "source": "local_no_inference",
+        "scope": "this_worker_only",
+        "original_tokens": None,
+        "baseline_tokens": 0,
+        "extraction_tokens": 0,
+        "review_tokens": 0,
+        "other_tokens": 0,
+        "extra_tokens": 0,
+        "overhead_pct": 0.0,
+    }
+
+
 def analyze(
     session,
     *,
@@ -159,16 +173,20 @@ def analyze(
     budget_tokens=None,
     sample_pct=100,
     review: Review | None = None,
+    _fluency_batch=None,
 ):
     """Call once for a completed, deduplicated, de-identified session. Returns JSON data."""
     if not 0 <= sample_pct <= 100 or (
         budget_tokens is not None and (type(budget_tokens) is not int or budget_tokens < 0)
     ):
         raise ValueError("Invalid sample rate or budget")
-    if engine not in (local.ENGINE, "both", HVA, CF, compact.ENGINE, delta.ENGINE):
+    if engine not in (local.ENGINE, fluency.ENGINE, "both", HVA, CF, compact.ENGINE, delta.ENGINE):
         raise ValueError("Unknown evaluator")
-    if engine == local.ENGINE:
-        session, tools, change = local.unpack(session)
+    offline = engine in (local.ENGINE, fluency.ENGINE)
+    if offline:
+        raw = session
+        adapter = fluency if engine == fluency.ENGINE else local
+        session, tools, change = adapter.unpack(raw)
     else:
         session = validate_dialogue(session)
     if not any(m["role"] == "user" and m["content"].strip() for m in session["messages"]):
@@ -191,7 +209,7 @@ def analyze(
     if bucket >= (2**64) * sample_pct / 100:
         report["status"] = "not_sampled"
         return report
-    if engine == local.ENGINE:
+    if offline:
         # Do not even initialize a tokenizer: its vocabulary could require a download.
         report["plan"] = {
             "tokenizer": None,
@@ -199,21 +217,16 @@ def analyze(
             "estimated_reservation": 0,
             "input_text_tokens": 0,
             "input_pct": 0.0,
-            "engines": {local.ENGINE: {"requests": 0, "version": local.VERSION}},
+            "engines": {engine: {"requests": 0, "version": adapter.VERSION}},
         }
         report[local.ENGINE] = local.scan(session, tools, change)
+        if engine == fluency.ENGINE:
+            episodes = fluency.gateway_episodes(session, raw)
+            report["ai_fluency"] = fluency.summarize(episodes)
+            if _fluency_batch is not None:
+                _fluency_batch.extend(episodes)
         report["status"] = "ok"
-        report["evaluation_usage"] = {
-            "source": "local_no_inference",
-            "scope": "this_worker_only",
-            "original_tokens": None,
-            "baseline_tokens": 0,
-            "extraction_tokens": 0,
-            "review_tokens": 0,
-            "other_tokens": 0,
-            "extra_tokens": 0,
-            "overhead_pct": 0.0,
-        }
+        report["evaluation_usage"] = _offline_usage()
         return report
     if engine == delta.ENGINE:
         selected, report["plan"] = delta.prepare(session, budget_tokens)
@@ -292,7 +305,11 @@ def analyze(
 
 def process_lines(lines, output, **options):
     """One output per nonempty input line. Deduplicate within this invocation only."""
-    offline = options.get("engine", local.ENGINE) == local.ENGINE
+    is_fluency = options.get("engine") == fluency.ENGINE
+    offline = options.get("engine", local.ENGINE) == local.ENGINE or is_fluency
+    if is_fluency:
+        # Recompute one person's habits over unique, sampled tasks, never average levels.
+        options["_fluency_batch"] = []
     is_delta = options.get("engine") == delta.ENGINE
     if options.get("run") and not offline:
         settings()
@@ -377,6 +394,16 @@ def process_lines(lines, output, **options):
         )
     return {
         "status_counts": dict(counts),
+        **(
+            {
+                "ai_fluency": fluency.summarize(
+                    options["_fluency_batch"],
+                    incomplete=bool(counts["invalid_input"] or counts["id_conflict"]),
+                )
+            }
+            if is_fluency
+            else {}
+        ),
         "local_sessions": local_done,
         "imported_review_usage": review.evaluation_usage.summary()
         if review is not None and review.evaluation_usage is not None
@@ -427,6 +454,10 @@ def delta_main():
     return main(default_engine=delta.ENGINE)
 
 
+def fluency_main():
+    return main(default_engine=fluency.ENGINE)
+
+
 def main(default_engine=local.ENGINE):
     parser = argparse.ArgumentParser(description="TiTL Eval · 默认本地运行，模型评价需显式选择")
     parser.add_argument("session", type=Path, help="去标识会话 JSON，批量模式可用 - 读标准输入")
@@ -435,10 +466,16 @@ def main(default_engine=local.ENGINE):
     if default_engine == delta.ENGINE:
         parser.description = "TiTL Delta · 逐轮比较人的新增判断，默认只预检"
         parser.set_defaults(engine=default_engine)
+    elif default_engine == fluency.ENGINE:
+        parser.description = "TiTL AI Fluency · 每批仅含一人的记录，离线统计八项协作习惯"
+        parser.add_argument(
+            "--claude-code", action="store_true", help="读取一个原始 JSONL 文件或一个项目目录"
+        )
+        parser.set_defaults(engine=default_engine)
     else:
         parser.add_argument(
             "--engine",
-            choices=[local.ENGINE, "both", HVA, CF, compact.ENGINE, delta.ENGINE],
+            choices=[local.ENGINE, fluency.ENGINE, "both", HVA, CF, compact.ENGINE, delta.ENGINE],
             default=default_engine,
         )
     parser.add_argument(
@@ -450,10 +487,28 @@ def main(default_engine=local.ENGINE):
         help="单任务额度，compact 与 delta 默认正文 5%%。delta 按总量减缓存命中核算",
     )
     parser.add_argument(
-        "--run", action="store_true", help="仅对显式选择的模型引擎发送评价请求，local 始终离线"
+        "--run", action="store_true", help="仅对模型引擎发请求，local 和 ai-fluency 始终离线"
     )
     args = parser.parse_args()
     try:
+        if getattr(args, "claude_code", False):
+            if (
+                args.jsonl
+                or args.review
+                or args.sample_pct != 100
+                or (args.budget_tokens is not None and args.budget_tokens < 0)
+            ):
+                parser.error("--claude-code 只接受一份完整的本地记录或项目目录")
+            native = {
+                "schema_version": "titl/fluency/v1",
+                "engine": fluency.ENGINE,
+                "review_required": True,
+                "attempted_requests": 0,
+                "evaluation_usage": _offline_usage(),
+                "ai_fluency": fluency.claude_report(args.session),
+            }
+            print(json.dumps(native, ensure_ascii=False, indent=2, allow_nan=False))
+            return 0
         options = dict(
             engine=args.engine,
             run=args.run,

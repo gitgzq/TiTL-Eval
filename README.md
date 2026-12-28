@@ -1,6 +1,26 @@
 # TiTL Eval
 
-**0.6 新增 [`titl-delta`](docs/delta.md)，衡量给定推理预算下，人比 AI 的独立下一步多提出了哪些有用判断。** 原有 `titl-gateway` 仍默认离线，只用 CPU 识别协作行为。独立验收差 `marginal.delta` 继续单列，缺少对照时留空。
+**0.7 新增 [`titl-fluency`](docs/fluency.md)，离线统计 AI Fluency 的八项协作习惯，跨任务计算试验性等级。** [`titl-delta`](docs/delta.md) 继续衡量给定预算下，人比 AI 独立预测的下一步多提出了哪些有用判断。两项结果分开报告，原有 `titl-gateway` 默认行为不变。
+
+## 快速试用 AI Fluency
+
+在 Python 3.12–3.14 环境中安装基础包，无需密钥。以下两种网关命令等价。
+
+```sh
+python -m pip install .
+titl-fluency examples/fluency.json
+titl-gateway examples/fluency.json --engine ai-fluency
+```
+
+也可直接读指定的 Claude Code 会话文件或单个项目目录。把示例路径换成实际路径。
+
+```sh
+titl-fluency --claude-code "$HOME/.claude/projects/PROJECT_DIR"
+```
+
+[模拟任务](examples/fluency.json)里，开场要求、明确纠错、最后修改后检查、发布前检查均命中一次。单条任务的 `ai_fluency.level` 留空。**同一个人的多任务汇总**见[网关 JSONL 接法、评分门槛和局限](docs/fluency.md)。不把测试失败等同于没运行测试，也不能由测试日志推断是谁要求核验。
+
+AI Fluency 在本机读已有记录，**新增 0 个模型 token**。这一成本只覆盖此引擎。下文的 5% 预算涉及其他模型调用。
 
 ## 快速试用认知增量 CLI
 
@@ -29,11 +49,12 @@ titl-gateway - --jsonl --budget-tokens 0 < local/tasks.jsonl > local/results.jso
 
 也可以在后台进程调用 `titl_eval.gateway.analyze(session)`。基础包安装后不需要网络、权重、分词词表或 API 密钥。即使传 `--run`，默认的 `local` 也只走本地。结果不回显正文与工具命令。请使用不含姓名、原话或机密的 ID。示例输入与验收均为模拟数据。
 
-### 如何读两项结果
+### 如何读各项结果
 
 | 问题 | 最少输入 | 输出与边界 |
 | --- | --- | --- |
 | 工作中有哪些驾驭 AI 的行为 | 用户消息 | `local.behavior_message_ids` 列出 11 类行为的候选证据，`null` 表示未观察到。只读用户发言，类别数只能描述证据覆盖 |
+| 跨任务协作习惯 | 同一人的会话与工具轨迹 | 显式选 `--engine ai-fluency` 时增加 `ai_fluency.habits` 和达标后的 `level`，不混入人工复核的四级分或业务权重 |
 | 介入后有没有改好 | 同一验收套件的前后两份 `checks` | `local.observed_change` 记录修复、退化和通过率变化。可能还包含模型继续工作带来的改善 |
 | 人机比 AI 单独终稿好多少 | `--review` 中匹配的独立验收对 | `marginal.delta` 为人机分减纯 AI 分，范围 −1 至 1。缺少对照时为 `null`，不自动补跑模型 |
 
@@ -41,7 +62,7 @@ titl-gateway - --jsonl --budget-tokens 0 < local/tasks.jsonl > local/results.jso
 
 ### 本地方法和实现出处
 
-- [AI Fluency 固定版本](https://github.com/Feloguarin/ai-fluency/blob/f9cf06eb278db763fa4065bb38c661ba624c0674/insight.py)提供任务目标、上下文、验收条件、先做计划和明确纠正的[识别代码](titl_eval/ai_fluency_core.py)。保留上游英文等语种规则，未移植整个应用或其个人等级。
+- [AI Fluency 固定版本](https://github.com/Feloguarin/ai-fluency/blob/f9cf06eb278db763fa4065bb38c661ba624c0674/insight.py)提供[提示词识别](titl_eval/ai_fluency_core.py)和 [v2.1.0 事件、习惯及等级算法](titl_eval/_fluency_v2.py)。默认 `local` 只复用前者。`titl-fluency` 启用后者，保留上游语言规则，网关的中文线索在 `local` 单列。
 - [CodeFluent 固定版本](https://github.com/frederick-douglas-pearce/codefluent/blob/3bf1bba6ceb730361d0c0dd1bbdf454edfeaba67/webapp/verification_behaviors.py)提供[工具序列统计代码](titl_eval/codefluent_verify.py)。相邻编辑合为一组，向后看 10 个工具事件内是否有 Read 或 Grep。向前查提交前 10 个事件内是否运行测试，在前一次提交处停止。只反映工具轨迹，无法据此判断谁主动要求复核、测试是否通过。
 - 上述模块各保留 MIT 许可。本项目在 [local.py](titl_eval/local.py) 增加中文与英文线索、行为映射、前后验收比较和消息定位。行为名沿用 CodeFluent，规则结果不等价于它的模型评分。助手首条回复有明确承认错误的措辞时记录消息对，单列在 `assistant_acknowledgments`，不加分。
 - 规则过滤引用行、代码围栏及部分粘贴文本，取每条用户消息开头最多 600 字符，尽量保留末尾独立短问句。缩短的消息列在 `shortened_ids`。长上下文、隐含推理、转述和无明确关键词的纠偏容易漏检，引用别人的指令也可能误命中。请用原始记录复核，勿按命中多少给员工评级。
