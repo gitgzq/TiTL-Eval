@@ -1,34 +1,69 @@
 # TiTL Eval
 
-**人的介入使交付结果改善了多少？工作中体现了哪些 AI 协作行为？** 版本 0.4 增加单次调用的轻量模式和 JSONL 批处理。独立验收差仍是当次边际贡献的依据。行为信号可供复核，缺失项保留「未测」。
+**0.5 默认离线运行。** 用既有会话找 AI 协作行为，用同条件的独立验收记录算人机相对纯 AI 的差值。常规处理只使用 CPU，额外模型请求和 token 都为 0。缺少对照时，边际贡献留空。
 
 ## 接到公司的 token 网关
 
-用 Python 3.12–3.14 在后台运行。员工端无需安装扩展。任务结束后由网关去重、去标识并按顺序导出一份会话，交给异步工作进程。模型调用独立计费，网关应按评价服务的凭据或路由过滤自身请求，避免循环评价。
+用 Python 3.12–3.14 安装。任务结束后按业务 ID 去重、去标识，按时间顺序导出会话。每行一个完整 JSON 对象，别把每次请求中重复的历史再次拼入。员工端无需安装扩展。
+
+```sh
+python -m pip install .
+titl-gateway examples/local.json
+titl-gateway examples/local.json --review examples/quote.json
+# 模拟网关输入。实际部署时将批量导出流接到标准输入
+mkdir -p local
+python -c 'import json; print(json.dumps(json.load(open("examples/local.json", encoding="utf-8"))))' > local/tasks.jsonl
+titl-gateway - --jsonl --budget-tokens 0 < local/tasks.jsonl > local/results.jsonl 2> local/summary.json
+```
+
+也可以在后台进程调用 `titl_eval.gateway.analyze(session)`。基础包安装后不需要网络、权重、分词词表或 API 密钥。即使传 `--run`，默认的 `local` 也只走本地。结果不回显正文与工具命令。请使用不含姓名、原话或机密的 ID。示例输入与验收均为模拟数据。
+
+### 如何读两项结果
+
+| 问题 | 最少输入 | 输出与边界 |
+| --- | --- | --- |
+| 工作中有哪些驾驭 AI 的行为 | 用户消息 | `local.behavior_message_ids` 列出 11 类行为的候选证据，`null` 表示未观察到。只读用户发言，类别数只能描述证据覆盖 |
+| 介入后有没有改好 | 同一验收套件的前后两份 `checks` | `local.observed_change` 记录修复、退化和通过率变化。可能还包含模型继续工作带来的改善 |
+| 人机比 AI 单独终稿好多少 | `--review` 中匹配的独立验收对 | `marginal.delta` 为人机分减纯 AI 分，范围 −1 至 1。缺少对照时为 `null`，不自动补跑模型 |
+
+[报价示例](examples/local.json)的两项检查从 1 项通过增加到 2 项，前后提高 50 个百分点。只给会话时，独立差值未知。另传[独立验收](examples/quote.json)后，Q01 按整单合格标准从 0 提高到 1。批量本地模式允许只给少数任务配对。单条模式显式提供不匹配的验收文件会报错。
+
+### 本地方法和实现出处
+
+- [AI Fluency 固定版本](https://github.com/Feloguarin/ai-fluency/blob/f9cf06eb278db763fa4065bb38c661ba624c0674/insight.py)提供任务目标、上下文、验收条件、先做计划和明确纠正的[识别代码](titl_eval/ai_fluency_core.py)。保留上游英文等语种规则，未移植整个应用或其个人等级。
+- [CodeFluent 固定版本](https://github.com/frederick-douglas-pearce/codefluent/blob/3bf1bba6ceb730361d0c0dd1bbdf454edfeaba67/webapp/verification_behaviors.py)提供[工具序列统计代码](titl_eval/codefluent_verify.py)。相邻编辑合为一组，向后看 10 个工具事件内是否有 Read 或 Grep。向前查提交前 10 个事件内是否运行测试，在前一次提交处停止。只反映工具轨迹，无法据此判断谁主动要求复核、测试是否通过。
+- 上述模块各保留 MIT 许可。本项目在 [local.py](titl_eval/local.py) 增加中文与英文线索、行为映射、前后验收比较和消息定位。行为名沿用 CodeFluent，规则结果不等价于它的模型评分。助手首条回复有明确承认错误的措辞时记录消息对，单列在 `assistant_acknowledgments`，不加分。
+- 规则过滤引用行、代码围栏及部分粘贴文本，取每条用户消息开头最多 600 字符，尽量保留末尾独立短问句。缩短的消息列在 `shortened_ids`。长上下文、隐含推理、转述和无明确关键词的纠偏容易漏检，引用别人的指令也可能误命中。请用原始记录复核，勿按命中多少给员工评级。
+
+### 输入与成本核算
+
+- 必填 `id` 和 `messages`，每条消息含唯一 `id`、`role` 和纯文本 `content`。支持 `user`、`assistant`、`tool`、`system`。每份最多 50 条用户消息和 20 万字符。超限显式报错。
+- 仅本地模式接受可选的 `tool_events` 和 `checks`。前者是按调用顺序记录的数组，例如 `[{"name":"Edit"},{"name":"Read"},{"name":"Bash","command":"pytest"},{"name":"Bash","command":"git commit"}]`。只匹配文本，不执行命令。没有编辑或提交时，对应比率为 `null`。后者格式见[示例](examples/local.json)，两份检查须对应按时间排序的两条助手消息，中间有人介入，且验收套件版本和布尔检查项 ID 集合一致。数据由可信的 CI 或业务验收系统提供。
+- `evaluation_usage` 只统计当前进程新增推理。本地不加载分词器，`original_tokens` 留空。对非空会话，额外用量为 0，比例为 0%。批次没有处理任何会话时比例留空。批处理汇总分别列出处理、行为命中、前后验收和独立配对任务数。去重范围为单进程，跨进程请在上游按任务和版本去重。
+- **全链路预算**按评价新增的对照、证据提取、复核与其他调用之和除以原始任务 token 数核算。若另开模型补对照或抽查，必须另记成本，见[用量定义](docs/guide.md)。批处理的 `imported_review_usage` 原样单列验收文件的汇总用量，可能涉及其他任务，避免重复相加。CPU、存储与人工工时独立核算。5% 只用于可选的 `compact` 预算预检。
+
+### 离线复测
+
+- 同一批 8 份中文会话摘录包含 24 条用户消息和 15 条助手摘录，共 2,143 个正文 token。禁用网络和子进程后 8 份均完成，模型请求 0 次。开发环境预热后 51 次整批处理 CPU 时间中位数约 8 毫秒，含 JSONL 解析和序列化。2 万、2.5 万、3 万 token 的合成任务也全部离线处理。时间取决于机器、文本和并发。
+- 每个「会话 × 行为类别」只计一次。8 份摘录的 32 个先前参考标注中，规则找回 19 个，漏 13 个，另命中 1 个。中文样本用于调试，参考标注来自先前的助手分析，不能用来估算线上准确率。8 份均无独立 AI 对照，边际贡献留空。私有摘录不入库。
+- 在 [CodeFluent 的 46 份标注会话](https://github.com/frederick-douglas-pearce/codefluent/blob/3bf1bba6ceb730361d0c0dd1bbdf454edfeaba67/shared/eval/golden_set.json)中只取用户发言，不使用标签、工具或元数据做预测。相符阳性 59，误报 30，漏报 116，精确率 66.3%，召回率 33.7%。这是规则对公开行为标注的匹配率。可下载该 JSON 后在本地运行 `python examples/compare_local.py golden_set.json` 复核。
+
+## 可选的模型评价
+
+从 0.4 升级时，旧的双引擎评审入口须显式写 `--engine both`。模型入口只接受必填的会话字段，去掉本地工具和验收附加字段后再使用。
 
 ```sh
 python -m pip install '.[gateway]'
 mkdir -p local
-cat > local/session.json <<'JSON'
-{
-  "id": "Q01",
-  "messages": [
-    {"id":"u1","role":"user","content":"请核对这笔报价，列出费用明细。"},
-    {"id":"a1","role":"assistant","content":"商品 80 元，合计 80 元。"},
-    {"id":"u2","role":"user","content":"合同 A 约定最低收费 100 元，请重新计算。"},
-    {"id":"a2","role":"assistant","content":"商品 80 元，按最低收费条款合计 100 元。"}
-  ]
-}
-JSON
-titl-gateway local/session.json --review examples/quote.json
-titl-gateway local/session.json --budget-tokens 1250
+python -c 'import json; s=json.load(open("examples/local.json", encoding="utf-8")); del s["checks"]; print(json.dumps(s))' > local/session.json
+titl-gateway local/session.json --engine both --review examples/quote.json
+titl-gateway local/session.json --engine both --budget-tokens 1250
 ```
 
-以上只做预检。第一条命令从模拟验收记录中读取同 ID 的对照，第二条演示预算不足时跳过。首次分词可能下载公开词表，隔离网络可在构建镜像时预热 `o200k_base` 并保留 `TIKTOKEN_CACHE_DIR`。
+以上只做预检。首次分词可能下载公开词表，隔离网络可在构建镜像时预热 `o200k_base` 并保留 `TIKTOKEN_CACHE_DIR`。网关应按凭据或路由过滤评价请求，避免循环评价。
 
-- 输入只接受 `id` 和 `messages`。消息含唯一 ID、角色和纯文本，角色可为 `user`、`assistant`、`tool`、`system`。一个 ID 对应一项任务，采用上游边界。沿用 HVA 预览限制，每份最多 50 条用户消息和 20 万字符。不要把网关重复传输的历史拼接成新消息。
 - `--run` 才提交模型请求。由密钥管理系统注入 `TITL_BASE_URL`（含 API 前缀，如 `https://gateway.example/v1`）、`TITL_API_KEY` 和 `TITL_MODEL`。接口须兼容 Chat Completions 及 JSON 对象输出。远程地址须使用 HTTPS，本机回环可用 HTTP。原版模式每次请求至多生成 1,024 token，轻量模式上限为 224，均无自动重试。
-- `--engine hva` 或 `--engine codefluent` 可单独运行，默认两者都跑。Python 入口为 `titl_eval.gateway.analyze(session, engine="both", run=True)`。只处理获准传入指定网关的记录。程序不自动脱敏，HVA 会发送历史中包括工具、系统在内的文本。报告含原话和模型解释，应限制访问与留存。
+- `--engine hva` 或 `--engine codefluent` 可单独运行。Python 入口为 `titl_eval.gateway.analyze(session, engine="both", run=True)`。只处理获准传入指定网关的记录。程序不自动脱敏，HVA 会发送历史中包括工具、系统在内的文本。报告含原话和模型解释，应限制访问与留存。
 - 输出 JSON 包含 `plan`、`marginal`、所选引擎的结果和本次 `evaluation_usage`。预算预检、未入样和预算超限均不请求模型。格式错误保留未决项，传输失败停止后续请求。结果不完整返回退出码 2。用量缺失时总用量为 `null`，已知用量仍保留在各调用中。网关重投消息时请按任务、内容版本、模型和评分版本去重。
 
 ## 轻量模式和批量入口
