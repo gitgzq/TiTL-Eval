@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import compact, local
+from . import compact, delta, local
 from .evaluate import marginal
 from .hva_core import validate_dialogue
 from .models import EvaluationUsage, Review, parse_json, read_json
@@ -94,31 +94,38 @@ def request(client, cfg, job):
     row = {"engine": job.engine, "status": "request_failed", "usage": None}
     if job.engine == HVA:
         row["message_id"] = job.context["target_message_id"]
+    payload = {
+        "model": model,
+        "messages": job.messages,
+        "temperature": 0,
+        "max_tokens": job.max_tokens,
+    }
+    if job.engine != delta.ENGINE or job.context.get("judge"):
+        payload["response_format"] = {"type": "json_object"}
     try:
         response = client.post(
             url,
             headers={"Authorization": "Bearer " + key},
-            json={
-                "model": model,
-                "messages": job.messages,
-                "temperature": 0,
-                "response_format": {"type": "json_object"},
-                "max_tokens": job.max_tokens,
-            },
+            json=payload,
         )
         response.raise_for_status()
         body = response.json()
         if not isinstance(body, dict):
             return row
         row["usage"] = usage_of(body)
+        if job.engine == delta.ENGINE:
+            row["cached_input_tokens"] = delta.cache_hit(body, row["usage"])
         row["model"] = body.get("model", model)
         row["status"] = "invalid_result"
         choice = body["choices"][0]
         if choice.get("finish_reason") not in (None, "stop"):
             return row
         content = choice["message"]["content"]
-        check = compact.validate if job.engine == compact.ENGINE else validate
-        row.update(check(job, parse_json(content)))
+        if job.engine == delta.ENGINE:
+            row.update(delta.decode(job, content))
+        else:
+            check = compact.validate if job.engine == compact.ENGINE else validate
+            row.update(check(job, parse_json(content)))
         row["status"] = "ok"
     except (
         httpx.HTTPError,
@@ -158,7 +165,7 @@ def analyze(
         budget_tokens is not None and (type(budget_tokens) is not int or budget_tokens < 0)
     ):
         raise ValueError("Invalid sample rate or budget")
-    if engine not in (local.ENGINE, "both", HVA, CF, compact.ENGINE):
+    if engine not in (local.ENGINE, "both", HVA, CF, compact.ENGINE, delta.ENGINE):
         raise ValueError("Unknown evaluator")
     if engine == local.ENGINE:
         session, tools, change = local.unpack(session)
@@ -207,6 +214,21 @@ def analyze(
             "extra_tokens": 0,
             "overhead_pct": 0.0,
         }
+        return report
+    if engine == delta.ENGINE:
+        selected, report["plan"] = delta.prepare(session, budget_tokens)
+        coverage = report["plan"]["engines"][engine]["coverage"]
+        if not selected:
+            report["status"] = "over_budget" if coverage["eligible_turns"] else "no_intervention"
+        elif run:
+            import httpx
+
+            cfg = settings()
+            report["requested_model"] = cfg[2]
+            with httpx.Client(timeout=120, trust_env=False, follow_redirects=False) as client:
+                return delta.evaluate(
+                    report, session, selected, lambda job: request(client, cfg, job)
+                )
         return report
     if engine == compact.ENGINE:
         job, estimate = compact.prepare(session, budget_tokens)
@@ -271,11 +293,14 @@ def analyze(
 def process_lines(lines, output, **options):
     """One output per nonempty input line. Deduplicate within this invocation only."""
     offline = options.get("engine", local.ENGINE) == local.ENGINE
+    is_delta = options.get("engine") == delta.ENGINE
     if options.get("run") and not offline:
         settings()
     counts = Counter()
     seen = {}
     attempted = original = measured = missing = overruns = reserved = planned = 0
+    warm = fresh = unknown_cache = eligible = selected = resolved = 0
+    suspended = False
     # A sparse independent sample must not drop other sessions. Index it only once.
     review = options.get("review")
     indexed = {t.id: t for t in review.tasks} if offline and review is not None else {}
@@ -292,6 +317,8 @@ def process_lines(lines, output, **options):
             if sid in seen:
                 status = "duplicate" if digest == seen[sid] else "id_conflict"
                 row = {"session_id": sid, "status": status}
+            elif suspended:
+                row = {"session_id": sid, "status": "suspended"}
             else:
                 if offline and review is not None:
                     single = (
@@ -307,6 +334,20 @@ def process_lines(lines, output, **options):
             # Invalid records can contain raw prompts or malformed identifiers.
             row = {"status": "invalid_input"}
         counts[row["status"]] += 1
+        if is_delta and row.get("plan"):
+            coverage = row["plan"]["engines"][delta.ENGINE]["coverage"]
+            eligible += coverage["eligible_turns"]
+            selected += len(coverage["selected_ids"])
+            warm += row["plan"]["estimated_warm_tokens"]
+            result = row.get(delta.ENGINE, {})
+            resolved += result.get("resolved_turns", 0)
+            # Do not pay for one cold prefix per session when the gateway lacks caching.
+            suspended = result.get("stop_reason") in {
+                "cache_miss",
+                "cache_usage_unknown",
+                "request_failed",
+                "model_changed",
+            } or bool(row.get("overrun"))
         if offline and row["status"] == "ok":
             local_done += 1
             with_hits += row[local.ENGINE]["observed_categories"] > 0
@@ -323,6 +364,12 @@ def process_lines(lines, output, **options):
             else:
                 measured += row["evaluation_usage"]["extra_tokens"]
             overruns += row.get("overrun") is True
+            if is_delta:
+                amount = (row["evaluation_usage"] or {}).get("fresh_tokens")
+                if amount is None:
+                    unknown_cache += 1
+                else:
+                    fresh += amount
         print(
             json.dumps({"line": number, **row}, allow_nan=False, ensure_ascii=False),
             file=output,
@@ -343,7 +390,25 @@ def process_lines(lines, output, **options):
         "attempted_requests": attempted,
         "original_tokens_attempted": original,
         "missing_usage_sessions": missing,
-        "compact_overruns": overruns,
+        "compact_overruns": 0 if is_delta else overruns,
+        **(
+            {
+                "delta": {
+                    "eligible_turns": eligible,
+                    "selected_turns": selected,
+                    "resolved_turns": resolved,
+                    "estimated_warm_tokens": warm,
+                    "missing_cache_sessions": unknown_cache,
+                    "overruns": overruns,
+                    "fresh_tokens": fresh if attempted and not unknown_cache else None,
+                    "fresh_pct": round(100 * fresh / original, 4)
+                    if original and not unknown_cache
+                    else None,
+                }
+            }
+            if is_delta
+            else {}
+        ),
         "measured_tokens": measured if (attempted or local_done) and not missing else None,
         "measured_overhead_pct": 0.0
         if local_done
@@ -358,19 +423,31 @@ def process_lines(lines, output, **options):
     }
 
 
-def main():
+def delta_main():
+    return main(default_engine=delta.ENGINE)
+
+
+def main(default_engine=local.ENGINE):
     parser = argparse.ArgumentParser(description="TiTL Eval · 默认本地运行，模型评价需显式选择")
     parser.add_argument("session", type=Path, help="去标识会话 JSON，批量模式可用 - 读标准输入")
     parser.add_argument("--jsonl", action="store_true", help="每行一份会话，汇总输出至 stderr")
     parser.add_argument("--review", type=Path, help="可选的既有独立验收 JSON，按任务 ID 匹配")
-    parser.add_argument(
-        "--engine", choices=[local.ENGINE, "both", HVA, CF, compact.ENGINE], default=local.ENGINE
-    )
+    if default_engine == delta.ENGINE:
+        parser.description = "TiTL Delta · 逐轮比较人的新增判断，默认只预检"
+        parser.set_defaults(engine=default_engine)
+    else:
+        parser.add_argument(
+            "--engine",
+            choices=[local.ENGINE, "both", HVA, CF, compact.ENGINE, delta.ENGINE],
+            default=default_engine,
+        )
     parser.add_argument(
         "--sample-pct", type=float, default=100, help="按任务 ID 稳定抽样，0 到 100"
     )
     parser.add_argument(
-        "--budget-tokens", type=int, help="单任务绝对预算。compact 省略时按正文的 5%% 预检"
+        "--budget-tokens",
+        type=int,
+        help="单任务额度，compact 与 delta 默认正文 5%%。delta 按总量减缓存命中核算",
     )
     parser.add_argument(
         "--run", action="store_true", help="仅对显式选择的模型引擎发送评价请求，local 始终离线"

@@ -1,6 +1,17 @@
 # TiTL Eval
 
-**0.5 默认离线运行。** 用既有会话找 AI 协作行为，用同条件的独立验收记录算人机相对纯 AI 的差值。常规处理只使用 CPU，额外模型请求和 token 都为 0。缺少对照时，边际贡献留空。
+**0.6 新增 [`titl-delta`](docs/delta.md)，衡量给定推理预算下，人比 AI 的独立下一步多提出了哪些有用判断。** 原有 `titl-gateway` 仍默认离线，只用 CPU 识别协作行为。独立验收差 `marginal.delta` 继续单列，缺少对照时留空。
+
+## 快速试用认知增量 CLI
+
+```sh
+python -m pip install '.[gateway]'
+python examples/replay_delta.py
+```
+
+以上命令在本机用合成会话和固定响应测试已安装的 CLI。接到有前缀缓存的模型网关后，`titl-delta local/session.json` 可预检，追加 `--run` 才发请求。也可以使用 `titl-gateway local/session.json --engine delta`。详见[输入示例、五步算法和缓存要求](docs/delta.md)。
+
+**回放中全量评价超过 5%。** 在 25,000 token、10 轮的样例里，首轮定义任务，其余 9 轮全评，理想前缀命中时新增 1,584 token（6.34%）。默认按 5% 预留，实际覆盖 4/9 轮，新增 704（2.82%）。比例只含未命中部分和生成等新增量。缓存读取仍有开销，报告另列总量。这些数字来自模拟网关，尚未验证在线账单或语义准确率。
 
 ## 接到公司的 token 网关
 
@@ -40,7 +51,7 @@ titl-gateway - --jsonl --budget-tokens 0 < local/tasks.jsonl > local/results.jso
 - 必填 `id` 和 `messages`，每条消息含唯一 `id`、`role` 和纯文本 `content`。支持 `user`、`assistant`、`tool`、`system`。每份最多 50 条用户消息和 20 万字符。超限显式报错。
 - 仅本地模式接受可选的 `tool_events` 和 `checks`。前者是按调用顺序记录的数组，例如 `[{"name":"Edit"},{"name":"Read"},{"name":"Bash","command":"pytest"},{"name":"Bash","command":"git commit"}]`。只匹配文本，不执行命令。没有编辑或提交时，对应比率为 `null`。后者格式见[示例](examples/local.json)，两份检查须对应按时间排序的两条助手消息，中间有人介入，且验收套件版本和布尔检查项 ID 集合一致。数据由可信的 CI 或业务验收系统提供。
 - `evaluation_usage` 只统计当前进程新增推理。本地不加载分词器，`original_tokens` 留空。对非空会话，额外用量为 0，比例为 0%。批次没有处理任何会话时比例留空。批处理汇总分别列出处理、行为命中、前后验收和独立配对任务数。去重范围为单进程，跨进程请在上游按任务和版本去重。
-- **全链路预算**按评价新增的对照、证据提取、复核与其他调用之和除以原始任务 token 数核算。若另开模型补对照或抽查，必须另记成本，见[用量定义](docs/guide.md)。批处理的 `imported_review_usage` 原样单列验收文件的汇总用量，可能涉及其他任务，避免重复相加。CPU、存储与人工工时独立核算。5% 只用于可选的 `compact` 预算预检。
+- **全链路预算**按评价新增的对照、证据提取、复核与其他调用之和除以原始任务 token 数核算。若另开模型补对照或抽查，必须另记成本，见[用量定义](docs/guide.md)。批处理的 `imported_review_usage` 原样单列验收文件的汇总用量，可能涉及其他任务，避免重复相加。CPU、存储与人工工时独立核算。`compact` 默认按正文的 5% 预检总量，`delta` 默认按 5% 预检扣除缓存命中后的新增量。
 
 ### 离线复测
 
