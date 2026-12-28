@@ -1,0 +1,43 @@
+{
+  "id": "Q01",
+  "messages": [
+    {
+      "id": "u1",
+      "role": "user",
+      "content": "请核对这笔报价，按表格列出费用明细。"
+    },
+    {
+      "id": "a1",
+      "role": "assistant",
+      "content": "商品 80 元，合计 80 元。"
+    },
+    {
+      "id": "u2",
+      "role": "user",
+      "content": "漏了最低收费。合同 A 约定最低收费 100 元，请重新计算。"
+    },
+    {
+      "id": "a2",
+      "role": "assistant",
+      "content": "我漏掉了最低收费。商品 80 元，按最低收费条款合计 100 元。"
+    }
+  ],
+  "checks": [
+    {
+      "message_id": "a1",
+      "suite": "billing-check-v1",
+      "passed": {
+        "subtotal": true,
+        "minimum": false
+      }
+    },
+    {
+      "message_id": "a2",
+      "suite": "billing-check-v1",
+      "passed": {
+        "subtotal": true,
+        "minimum": true
+      }
+    }
+  ]
+}
