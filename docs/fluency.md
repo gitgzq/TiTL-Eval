@@ -1,4 +1,6 @@
-# AI Fluency 使用指南
+# AI 使用能力 · AI Fluency
+
+这是[员工评价框架](../README.md)中权重为 $\alpha_d$ 的一项。采用 Felipe Guarín 的 [AI Fluency 2.1.0](https://github.com/Feloguarin/ai-fluency/tree/f9cf06eb278db763fa4065bb38c661ba624c0674) 统计八项习惯。以下报告提供校准 $F$ 的证据，五级量表本身不等于百分制分数。
 
 每次只处理同一人的记录。先按人、岗位和工具版本在上游分批，再看哪些习惯有足够证据。程序无法从匿名任务 ID 识别不同的人。试验性等级描述日志中可观察的行为，未经绩效效度验证，不能直接用于定薪或人员排名。
 
