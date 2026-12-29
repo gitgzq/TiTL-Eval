@@ -1,3 +1,5 @@
+**简体中文** · [English](README.en.md)
+
 <p align="center">
   <img src="assets/titl.webp" width="100%" alt="TiTL · Taste in the Loop，指尖在模型的凸包外点亮一个新点。">
 </p>
