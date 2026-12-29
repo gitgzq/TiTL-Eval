@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/titl.webp" width="100%" alt="TiTL · Taste in the Loop，指尖在模型的凸包外点亮一个新点。">
+</p>
+
 # TiTL Eval · 人机协作中的员工评价
 
 TiTL Eval 将员工在人机协作中的表现分为 **AI 使用能力** 和 **边际认知贡献**，再按职能部门加权。前者看员工如何组织和核验 AI 的工作，后者看员工补充了哪些 AI 在相同条件下没有提出的有价值判断。
