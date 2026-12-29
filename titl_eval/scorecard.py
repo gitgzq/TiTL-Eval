@@ -338,7 +338,31 @@ def score(batch, profile=None):
     }
 
 
+# These descriptions explain observed behaviors without exposing the underlying logs.
+BEHAVIORS = {
+    "say_what_you_need": "说明目标、限制和验收条件",
+    "exact_fixes": "指出具体问题和修改方向",
+    "plan_first": "大幅修改前先明确步骤",
+    "check_last_change": "最后一次修改后检查结果",
+    "rules": "将重复要求写成可复用的规则",
+    "saved_steps": "重复任务沿用已保存的流程",
+    "check_handoffs": "核查委派任务的交付结果",
+    "check_before_sharing": "对外发布前检查当前版本",
+}
+SUGGESTIONS = {
+    "say_what_you_need": "交代任务时写清目标和限制，再补一句如何验收结果。",
+    "exact_fixes": "纠错时指出具体位置，并给出期望的结果。",
+    "plan_first": "较大改动开始前，先与 AI 确认步骤和验收方式。",
+    "check_last_change": "最后一次修改完成后，再检查一次交付结果。",
+    "rules": "把反复纠正的问题写成规则，供后续任务复用。",
+    "saved_steps": "保存已经验证的步骤，遇到相同任务时直接复用。",
+    "check_handoffs": "收到委派结果后，逐项核对最初的要求。",
+    "check_before_sharing": "发布前检查最终版本，确认最近的修改也已验证。",
+}
+
+
 def render(card):
+    """Render the employee brief. Keep diagnostics and cost projections in the JSON only."""
     env = Environment(
         loader=FileSystemLoader(Path(__file__).parent),
         autoescape=True,
@@ -346,18 +370,55 @@ def render(card):
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters["num"] = lambda x: "—" if x is None else f"{x:.1f}"
-    context = {"label": "", "period": "", **card}
-    compact = (
-        card.get("projection") is not None
-        or len(context["label"] + context["period"]) > 32
-        or any(len(item["label"]) > 20 for item in card.get("examples", []))
+    env.filters["num"] = lambda x: f"{x:.1f}"
+    env.filters["pct"] = lambda x: "<0.01%" if 0 < x < 0.005 else f"{x:.2f}%"
+    metrics = card["metrics"]
+    rows = [
+        {**m, "key": key, "description": BEHAVIORS[key]}
+        for key, m in metrics.items()
+        if m["included"] and m["n"]
+    ]
+    focus = min(rows, key=lambda row: row["score"], default=None)
+    tip = None
+    if card["F"] is not None and focus and focus["hits"] < focus["n"]:
+        tip = SUGGESTIONS[focus["key"]]
+
+    levels = [(2, "具体且有依据"), (1, "有启发"), (0, "无实质增量"), (-1, "有误导性")]
+    groups = [
+        (value, title, card["distribution"][str(value)])
+        for value, title in levels
+        if card["distribution"][str(value)]
+    ]
+    # Only the retrospective format has intentionally supplied, displayable examples.
+    examples = []
+    if card["mode"] == "retrospective":
+        selected = sorted(card["examples"], key=lambda item: item["value"], reverse=True)
+        examples = [item["label"] for item in selected if item["value"] > 0][:2]
+
+    return env.get_template("scorecard.html").render(
+        label=card.get("label", ""),
+        period=card.get("period", ""),
+        department=card["department"],
+        mode=card["mode"],
+        count=card["count"],
+        S=card["S"],
+        F=card["F"],
+        C=card["C"],
+        weight_F=card["weight_F"],
+        weight_C=card["weight_C"],
+        weighted_F=card["weighted_F"],
+        weighted_C=card["weighted_C"],
+        rows=rows,
+        habit_count=len(metrics),
+        tip=tip,
+        groups=groups,
+        points=card["points"],
+        resolved=card["resolved"],
+        eligible=card["eligible"],
+        empty_turns=card["empty_turns"],
+        examples=examples,
+        fresh_pct=card["evaluation_usage"]["fresh_pct"],
     )
-    env.filters["pct"] = lambda v: (
-        "未测" if v is None else ("<0.01%" if 0 < v < 0.005 else f"{v:.2f}%")
-    )
-    env.filters["tokens"] = lambda v: "—" if v is None else f"{v:,}"
-    return env.get_template("scorecard.html").render(**context, compact=compact)
 
 
 def pdf_bytes(html):

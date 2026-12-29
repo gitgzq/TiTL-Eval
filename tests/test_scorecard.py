@@ -85,20 +85,22 @@ class ScorecardTests(TestCase):
         data["estimated_original_tokens"] = 10000
         with self.assertRaises(ValueError):
             retrospective(data)
-        data["estimate_basis"] = "模拟任务"
+        data["estimate_basis"] = "内部测算假设"
         card = score(retrospective(data))
         self.assertEqual(card["projection"]["per_round"], 301)
         self.assertEqual(card["projection"]["minimum_original_at_5pct"], 6020)
         self.assertIsNone(card["evaluation_usage"]["fresh_pct"])
-        self.assertIn("3.01%", render(card))
-        self.assertIn("网关实测<strong>未知", render(card))
+        self.assertAlmostEqual(card["projection"]["reserved_fresh_pct"], 3.01)
+        page = render(card).split("<body>", 1)[1]
+        for text in ("3.01%", "5%", "6,020", "内部测算假设", "预算", "缓存", "评价新增"):
+            self.assertNotIn(text, page)
 
     def test_no_receipts_do_not_become_zero_cost(self):
         for batch in (retrospective(replay()), from_logs([session()])):
             card = score(batch)
             self.assertEqual(card["calls"], 0)
             self.assertIsNone(card["evaluation_usage"]["fresh_pct"])
-            self.assertIn("未测", render(card))
+            self.assertNotIn("评价新增", render(card))
             self.assertIsNone(card["projection"])
 
     def test_annotated_trial_requires_explicit_input_and_uses_default_profile(self):
@@ -107,11 +109,85 @@ class ScorecardTests(TestCase):
         self.assertEqual((card["weight_F"], card["weight_C"]), (50, 50))
         self.assertEqual((card["qualified_habits"], card["included_habits"]), (0, 2))
         self.assertIsNone(card["metrics"]["rules"]["score"])
-        self.assertIn("非盲测", render(card))
+        self.assertIn("回顾试算", render(card))
         self.assertNotIn("明确指出应将五次", render(card))
         self.assertFalse(card["calibrated"])
         with self.assertRaises(ValueError):
             from_logs([replay()])
+
+    def test_employee_view_omits_missing_rows_but_preserves_real_zero(self):
+        data = replay()
+        data["observations"][0]["f"] = {"say_what_you_need": False, "plan_first": None}
+        card = score(retrospective(data))
+        page = render(card)
+        self.assertIn("可评 2 / 8 项", page)
+        self.assertIn("说清需求", page)
+        self.assertIn("0 / 1", page)
+        self.assertIn("<td>0.0</td>", page)
+        self.assertIn("精确纠错", page)
+        self.assertIn("改进建议", page)
+        self.assertNotIn("—", page)
+        self.assertEqual(len(card["metrics"]), 8)
+        self.assertEqual(card["metrics"]["plan_first"]["unknown"], 1)
+        for item in card["metrics"].values():
+            if not item["included"]:
+                self.assertNotIn(item["label"], page)
+
+    def test_limited_sample_and_zero_increment_have_distinct_messages(self):
+        data = replay()
+        data["observations"][0]["f"] = {}
+        data["observations"][1]["c"] = []
+        card = score(retrospective(data))
+        self.assertEqual((card["F"], card["C"], card["S"]), (None, 0, None))
+        page = render(card)
+        self.assertIn("仅一项行为可评", page)
+        self.assertIn("未发现新增判断", page)
+        self.assertIn("暂未评分", page)
+        self.assertNotIn("改进建议", page)
+        self.assertNotIn("计入", page)
+        self.assertNotIn("—", page)
+        data["observations"][1].pop("f")
+        data["observations"][1].pop("c")
+        page = render(score(retrospective(data)))
+        self.assertNotIn("<table", page)
+        self.assertIn("没有可用的 AI 对照结果", page)
+        self.assertNotIn("—", page)
+
+    def test_employee_view_keeps_review_details_in_json(self):
+        data = replay()
+        data.update(example_f="private F", prediction="private forecast", comparison="private review")
+        data["observations"][1]["c"] = [
+            {"label": "neutral", "value": 0},
+            {"label": "idea", "value": 1},
+            {"label": "<proof>", "value": 2},
+        ]
+        card = score(retrospective(data))
+        page = render(card)
+        self.assertEqual(card["comparison"], "private review")
+        self.assertIsNotNone(card["one_step_drop"])
+        self.assertIn("无实质增量", page)
+        self.assertLess(page.index("&lt;proof&gt;"), page.index("idea"))
+        for text in ("private", "neutral", "敏感性", "下调", "盲评", "试点", "门槛", "假设"):
+            self.assertNotIn(text, page)
+
+    def test_only_measured_increment_appears_even_if_zero(self):
+        card = score(retrospective(replay()))
+        card["evaluation_usage"].update(overhead_pct=72.5, fresh_pct=None)
+        self.assertNotIn("评价新增", render(card))
+        card["evaluation_usage"]["fresh_pct"] = 0
+        self.assertIn("0.00%", render(card))
+        self.assertNotIn("72.50%", render(card))
+        card["evaluation_usage"]["fresh_pct"] = 0.001
+        self.assertIn("&lt;0.01%", render(card))
+
+    def test_no_unqualified_habits_or_model_advice_on_small_log(self):
+        card = score(from_logs([session()]))
+        self.assertEqual(card["metrics"]["exact_fixes"]["score"], 100)
+        page = render(card)
+        self.assertNotIn("精确纠错", page)
+        self.assertNotIn("改进建议", page)
+        self.assertIn("样本不足", page)
+        self.assertNotIn("—", page)
 
     def test_department_weights_in_f_c_order(self):
         batch = retrospective(replay())  # F = 100, C = 50
@@ -241,9 +317,11 @@ class ScorecardTests(TestCase):
         self.assertEqual(
             live["evaluation_usage"]["fresh_pct"], reused["evaluation_usage"]["fresh_pct"]
         )
-        self.assertIn("沿用原评分回执", render(reused))
+        self.assertNotIn("回执", render(reused))
         self.assertIn("58.33%", render(reused))
-        self.assertIn("1100.00%", render(live))
+        self.assertIn("58.33%", render(live))
+        self.assertNotIn("1100.00%", render(live))
+        self.assertAlmostEqual(live["evaluation_usage"]["overhead_pct"], 1100)
         self.assertNotIn("Check the timeout", render(reused))
         for invalid in [
             [],
@@ -282,4 +360,4 @@ class ScorecardTests(TestCase):
         self.assertEqual(card["mode"], "incomplete")
         self.assertEqual(card["evaluation_usage"]["fresh_tokens"], 264)
         self.assertIsNone(card["C"])
-        self.assertIn("暂停合成", render(card))
+        self.assertIn("评估未完成", render(card))

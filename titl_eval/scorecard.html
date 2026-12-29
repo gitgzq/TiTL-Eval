@@ -4,245 +4,204 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>TiTL · AI 协作评估报告</title>
+<title>TiTL · AI 协作评估{% if label %} · {{ label }}{% endif %}</title>
 <style>
 @page { size:A4; margin:0 }
 * { box-sizing:border-box }
-:root { --ink:#142f42; --dim:#506675; --line:#d9e3e7; --f:#007669; --c:#a24715; --sand:#fff4e6 }
-body { margin:0; background:#e6edf0; color:var(--ink); font:14px/1.6 Arial,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+:root { --ink:#142f42; --muted:#506777; --rule:#d6e1e6; --teal:#00766c; --amber:#a24d18 }
+body { margin:0; background:#e8eef1; color:var(--ink);
+  font:16px/1.55 Arial,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;
   font-variant-numeric:tabular-nums; -webkit-print-color-adjust:exact; print-color-adjust:exact }
-main { width:210mm; min-height:296mm; padding:36px 42px 26px; margin:18px auto; background:white; display:flex; flex-direction:column }
-h1,h2,h3,p { margin:0 }
-.flex { display:flex; align-items:center; justify-content:space-between; gap:12px }
-.top { border-bottom:2px solid var(--ink); padding-bottom:10px; font-size:13px; font-weight:600 }
-.brand { font:800 24px Arial; letter-spacing:-1px; margin-right:12px }
-.tone { color:var(--dim) }
-.tag { color:#8d410e; background:var(--sand); padding:3px 11px; font-size:12px; font-weight:700; border-radius:3px }
-h1 { margin:18px 0 4px; font-size:30px; line-height:1.35; letter-spacing:1px }
-.meta { color:var(--dim); font-size:13px; display:flex; flex-wrap:wrap; gap:6px 18px; overflow-wrap:anywhere }
-.hero { margin:20px 0 12px; padding:19px 24px 18px; background:var(--ink); color:white; display:grid; grid-template-columns:31% 34% 35% }
-.unit { border-left:1px solid #536b7a; padding-left:27px }
-.hero p { color:#c8d9e3; font-size:13px }
-.hero strong { display:inline-block; font:bold 44px/1.18 Arial,sans-serif; letter-spacing:-1px; margin:6px 0 }
-.hero .total strong { font-size:55px; margin:0 }
-.hero small { font-size:15px; color:#d0e3ec }
-.hero b { font-size:15px }
-.hero .f { color:#83e4d3 }
-.hero .c { color:#ffc79e }
-.formula { font-size:13px; display:flex; justify-content:space-between; color:var(--dim); gap:8px }
-.formula b { color:var(--ink) }
-.usage { margin-top:14px; border-block:1px solid #c8d8df; padding:10px 0; font-size:13px }
-.usage .row { display:flex; gap:6px 16px; align-items:baseline; flex-wrap:wrap; justify-content:space-between }
-.usage h3 { font-size:15px }
-.usage strong { font-size:17px; margin-left:5px }
-.usage p { color:var(--dim); font-size:12px; margin-top:2px }
-.detail { margin:23px 0 20px; display:grid; grid-template-columns:1.12fr 1fr; gap:29px }
-h2 { font-size:18px; padding-top:8px; border-top:3px solid; line-height:1.5; margin-bottom:4px }
-.f { color:var(--f) }
-.c { color:var(--c) }
-h2 span { float:right; font-size:12px; color:var(--dim); font-weight:400; padding-top:6px }
-.hint { font-size:12.5px; color:var(--dim); line-height:1.6 }
-table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px }
-th,td { border-bottom:1px solid var(--line); padding:5px 0; line-height:20px; text-align:right }
-th { font-size:12px; font-weight:500; color:var(--dim); background:#f0f5f6 }
-td:first-child,th:first-child { text-align:left; padding-left:6px }
-td:last-child,th:last-child { padding-right:6px }
-td:last-child { font-weight:700 }
-tr.missing td { color:#677b87; font-weight:400 }
-tr.used td:last-child { color:var(--f) }
-.detail .legend { font-size:12px; margin-top:8px; color:var(--dim) }
-.hist td { padding:5px 3px }
-.hist td:first-child { text-align:center; width:16%; font-weight:bold; color:var(--c) }
-.hist td:nth-child(2) { text-align:left }
-.hist td:nth-child(3) { width:30% }
-.bar { height:6px; background:#edf1f2; display:block }
-.bar i { background:#b85824; display:block; height:100% }
-.sub { margin:13px 0 6px; display:flex; justify-content:space-between; color:var(--dim); font-size:13px }
-.sub b { color:var(--ink) }
-.ex { display:flex; justify-content:space-between; line-height:1.85; gap:5px; font-size:13px; overflow-wrap:anywhere }
-.ex strong { color:var(--c); flex:none }
-.proof { padding:12px 15px; background:#f0f6f7; font-size:13px; line-height:1.75; overflow-wrap:anywhere }
-.proof p+p { margin-top:4px }
-.proof b { margin-right:12px }
-.decision { margin-top:20px; border-left:4px solid var(--ink); padding-left:14px }
-.decision h3 { font-size:17px; margin-bottom:4px }
-.decision p { font-size:13.5px; margin-top:3px; color:#304b5d }
-.decision strong { color:var(--c) }
-footer { margin-top:auto; padding-top:16px; font-size:11.5px; color:var(--dim) }
-footer>div { padding-top:9px; border-top:1px solid #afc1ca }
-footer p { margin-top:3px }
+main { background:white; width:210mm; min-height:296mm; padding:42px 48px 32px; margin:16px auto;
+  display:flex; flex-direction:column; overflow-wrap:anywhere }
+h1,h2,p,ul { margin:0 }
+.line { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.mast { padding-bottom:13px; border-bottom:2px solid var(--ink); font-size:15px; color:var(--muted) }
+.brand { font:700 26px Arial,sans-serif; color:var(--ink); letter-spacing:-1px }
+.brand i { font-style:normal; color:var(--teal) }
+.heading { margin:24px 0 7px }
+h1 { font-size:34px; line-height:1.35; letter-spacing:1px }
+.status { padding:4px 12px; font-size:14px; font-weight:600; color:#365569; background:#edf3f6; border-radius:4px }
+.meta { display:flex; gap:6px 0; flex-wrap:wrap; color:var(--muted); align-items:center }
+.meta span+span { border-left:1px solid #b8c8cf; margin-left:15px; padding-left:15px; line-height:1.1 }
+.meta b { color:var(--ink) }
+.scores { margin-top:25px; display:grid; grid-template-columns:30% 34% 36%; padding:25px 26px;
+  color:white; background:var(--ink); border-radius:7px }
+.scores>div+div { border-left:1px solid #496171; padding-left:26px }
+.scores strong { font:bold 48px/1.18 Arial,sans-serif; letter-spacing:-1px; display:inline-block; margin:7px 0 }
+.scores .total strong { font-size:62px; margin:7px 0 0 }
+.scores small { color:#c8dbe7; font-size:16px; margin-left:6px }
+.scores p { color:#d5e3ec; font-size:14px }
+.scores .pending { display:block; font:600 21px/1.55 "Noto Sans CJK SC",sans-serif; margin:18px 0 }
+.f { color:var(--teal) }
+.c { color:var(--amber) }
+.scores .f { color:#8ce6d8 }
+.scores .c { color:#ffcb9f }
+.block { margin-top:31px }
+h2 { font-size:21px; display:flex; gap:12px; align-items:baseline }
+h2 i { font:bold 20px Arial,sans-serif }
+.caption { color:var(--muted); font-size:15px }
+table { margin-top:13px; border-collapse:collapse; width:100%; font-size:16px }
+th,td { border-bottom:1px solid var(--rule); text-align:left; padding:11px 9px }
+th { font-size:14px; font-weight:500; color:var(--muted); background:#f2f6f7; padding-block:7px }
+th:nth-last-child(-n+2),td:nth-last-child(-n+2) { text-align:right; white-space:nowrap }
+td:first-child { font-weight:600 }
+td:nth-child(2) { font-size:15px; color:var(--muted) }
+td:last-child { color:var(--teal); font:bold 19px Arial,sans-serif }
+.obs { margin-top:13px; color:#334d5e; line-height:1.7 }
+.scale { display:flex; gap:3px; height:11px; margin:15px 0 11px; overflow:hidden; border-radius:3px }
+.grade2 { background:#a44e1e }
+.grade1 { background:#eda25c }
+.grade0 { background:#a1b3bd }
+.grade-1 { background:#87384c }
+.legend { display:flex; gap:10px 28px; flex-wrap:wrap }
+.legend span { display:flex; gap:7px; align-items:center; font-size:15px }
+.legend i { flex:none; width:10px; height:10px; border-radius:2px }
+.legend b { font-size:17px }
+.notes { border-top:1px solid var(--rule); margin-top:28px; padding-top:19px }
+.note { display:grid; grid-template-columns:98px 1fr; align-items:start; line-height:1.75 }
+.note+.note { margin-top:15px }
+.note ul { padding:0; list-style:none }
+.note li { padding-left:17px; position:relative }
+.note li:before { content:""; background:var(--amber); width:5px; height:5px; border-radius:50%;
+  position:absolute; left:1px; top:12px }
+.note li+li { margin-top:4px }
+.note p { padding-left:17px }
+footer { margin-top:auto; padding-top:28px; font-size:13px; color:var(--muted) }
+footer .line { border-top:1px solid #bbccd4; padding-top:13px }
+footer strong { color:var(--ink) }
 @media print {
  body { background:white }
  main { margin:0 auto }
- .compact { padding:26px 36px 18px }
- .compact h1 { margin-top:8px }
- .compact .hero { margin:12px 0 8px; padding:12px 20px }
- .compact .detail { margin:14px 0 10px }
- .compact .usage { margin-top:9px; padding:7px 0 }
- .compact .ex { line-height:1.58 }
- .compact .decision { margin-top:12px }
- .compact footer { padding-top:9px }
+ .dense { padding:28px 42px 23px }
+ .dense .heading,.dense .block,.dense .notes { margin-top:17px }
+ .dense .scores { margin-top:16px; padding:16px 24px }
+ .dense td { padding-block:6px }
+ .dense .notes { padding-top:12px }
+ .dense footer { padding-top:14px }
 }
-@media screen and (max-width:800px) {
- main { width:100%; margin:0; padding:22px 5%; min-height:0 }
- .hero { padding:16px 12px; gap:0; grid-template-columns:30% 34% 36% }
- .hero strong,.hero .total strong { font-size:clamp(23px,7vw,40px); margin:4px 0 }
- .hero small { display:none }
- .hero b,.hero p { font-size:clamp(10px,2.7vw,13px) }
- .unit { padding-left:8px }
- .top { font-size:11px }
- .brand { font-size:21px; margin-right:6px }
- .tag { padding:2px 5px; font-size:11px }
- .formula { flex-wrap:wrap; font-size:12px }
- .meta { gap:4px 10px }
+@media screen and (max-width:810px) {
+ main { width:100%; margin:0; min-height:0; padding:24px 5vw }
+ .scores { padding:18px 12px }
+ .scores>div+div { padding-left:10px }
+ .scores b,.scores p { font-size:clamp(11px,2.8vw,14px) }
+ .scores strong,.scores .total strong { font-size:clamp(25px,7.3vw,46px) }
+ .scores .pending { font-size:15px }
+ .scores small { display:none }
+ .scores p span { display:block }
+ h1 { font-size:26px }
+ .heading,.block { margin-top:22px }
+ .status { padding:3px 7px; font-size:12px }
+ .meta,.caption { font-size:13px }
+ .meta span+span { margin-left:9px; padding-left:9px }
+ th,td { padding:9px 5px; font-size:14px }
+ .note { grid-template-columns:1fr; gap:5px }
+ .note p { padding-left:0 }
+ .legend { gap:5px 14px }
+ .legend span,.legend b { font-size:14px }
 }
-@media screen and (max-width:690px) {
- .detail { grid-template-columns:1fr }
- .hero .unit p span { display:block }
- .decision h3 { font-size:clamp(14px,3.9vw,17px) }
+@media screen and (max-width:600px) {
+ h2 { font-size:18px }
+ th:nth-child(2),td:nth-child(2) { display:none }
+ .line { gap:5px }
+ .scores { grid-template-columns:28% 34% 38%; padding-inline:10px }
+ .scores b { display:block; line-height:1.4 }
+ .scores .pending { font-size:13px }
+ .meta { line-height:1.6 }
 }
 </style>
 </head>
 {% set retro = mode == "retrospective" %}
-{% set names = {"retrospective":"回顾试算 · 非盲测","gateway":"网关日志 · 待复核","reuse":"复用对照 · 待复核","local":"本地预览 · 未运行对照","incomplete":"网关中断 · 暂停合成"} %}
+{% macro score_value(value, missing) -%}
+  {% if value is not none %}<strong>{{ value|num }}</strong>{% else %}<span class="pending">{{ missing }}</span>{% endif %}
+{%- endmacro %}
 <body>
-<main{% if compact %} class="compact"{% endif %}>
+<main{% if rows|length > 4 %} class="dense"{% endif %}>
 <header>
-  <div class="flex top">
-    <div><span class="brand">TiTL</span><span class="tone">人机协作研究</span></div>
-    <span class="tag">{{ names[mode] }}</span>
+  <div class="line mast"><div class="brand">TiTL <i>Eval</i></div>{% if period %}<span>{{ period }}</span>{% endif %}</div>
+  <div class="line heading">
+    <h1>AI 协作评估</h1>
+    {% if retro %}<span class="status">回顾试算</span>
+    {% elif mode == "incomplete" %}<span class="status">评估未完成</span>
+    {% elif S is none %}<span class="status">部分评估</span>{% endif %}
   </div>
-  <h1>AI 协作评估报告</h1>
   <div class="meta">
-    {% if label %}<b>{{ label }}</b>{% endif %}
-    <span>{{ department }}</span>{% if period %}<span>{{ period }}</span>{% endif %}
-    <span>{{ count }} {{ "条选取的用户输入" if retro else "个会话" }}</span>
+    {% if label %}<span><b>{{ label }}</b></span>{% endif %}
+    <span>{{ department }}</span><span>{{ count }} {{ "条发言" if retro else "个会话" }}</span>
   </div>
 </header>
-<section class="hero">
-  <div class="total"><b>加权总分 S</b><div><strong>{{ S|num }}</strong><small> / 100</small></div>
-    <p>{{ "试算值 · 未校准" if S is not none else "证据不足，暂不合成" }}</p>
+<section class="scores">
+  <div class="total"><b>综合得分</b>
+    <div>{{ score_value(S, "暂未评分") }}{% if S is not none %}<small>/ 100</small>{% endif %}</div>
   </div>
-  <div class="unit"><b class="f">F　AI 使用能力</b><div><strong>{{ F|num }}</strong></div>
-    <p>权重 {{ weight_F }}% <span>计入 {{ weighted_F|num }} 分</span></p>
+  <div><b class="f">AI 使用能力 F</b>
+    <div>{{ score_value(F, "样本不足") }}</div>
+    <p>权重 {{ weight_F }}%{% if S is not none %} <span>计入 {{ weighted_F|num }} 分</span>{% endif %}</p>
   </div>
-  <div class="unit"><b class="c">C　边际认知贡献</b><div><strong>{{ C|num }}</strong></div>
-    <p>权重 {{ weight_C }}% <span>计入 {{ weighted_C|num }} 分</span></p>
+  <div><b class="c">边际认知贡献 C</b>
+    <div>{{ score_value(C, "未完成" if mode == "incomplete" else "未评估") }}</div>
+    <p>权重 {{ weight_C }}%{% if S is not none %} <span>计入 {{ weighted_C|num }} 分</span>{% endif %}</p>
   </div>
 </section>
-<div class="formula">
-  <b>S = {{ weight_F }}% × F + {{ weight_C }}% × C</b>
-  {% if S is not none %}<span>按未舍入值加权，展示到小数点后一位</span>
-  {% else %}<span>缺失分数以「—」表示，不按零分处理</span>{% endif %}
-</div>
-{% set u = evaluation_usage %}
-<section class="usage">
-  <div class="row">
-    <h3>评价 token 开销</h3>
-    {% if projection %}
-    <span>网关实测<strong>未知</strong></span>
-    <span>理想缓存下的预留比例<strong class="c">{{ projection.reserved_fresh_pct|pct }}</strong></span>
-    {% else %}
-    <span>含缓存读取<strong>{{ u.overhead_pct|pct }}</strong></span>
-    <span>扣除缓存读取<strong>{{ u.fresh_pct|pct }}</strong></span>
-    {% endif %}
+<section class="block">
+  <div class="line">
+    <h2 class="f"><i>F</i>协作行为</h2>
+    {% if rows %}<span class="caption">可评 {{ rows|length }} / {{ habit_count }} 项</span>{% endif %}
   </div>
-  {% if projection %}
-    <p>预留 {{ resolved }} 轮 × {{ projection.per_round }} ＝ {{ projection.reserved_fresh_tokens|tokens }} token，估计原文 {{ projection.estimated_original_tokens|tokens }} token。按此预算，原文至少需 {{ projection.minimum_original_at_5pct|tokens }} token 才能控制在 5% 内。</p>
-    <p>{{ projection.basis }}。仅估算预测和判分，不含缓存读取及回顾标注。</p>
-  {% elif u.original_tokens is not none %}
-    <p>发起评价的任务原文共 {{ u.original_tokens|tokens }} token，评价共 {{ u.extra_tokens|tokens }}，其中缓存读取 {{ u.cached_input_tokens|tokens }}，扣除后新增 {{ u.fresh_tokens|tokens }}。{% if mode == "reuse" %}沿用原评分回执，本次未调用模型。{% else %}含预测与判分。{% endif %}</p>
-  {% elif mode == "local" %}
-    <p>本地行为统计和排版未调用模型。尚未评价 C，无法计算两项合计开销。</p>
-  {% elif retro %}
-    <p>缺少完整原文或网关用量回执，无法确定本次评价的额外 token 占比。</p>
-  {% elif mode == "gateway" and not calls %}
-    <p>本次未发起模型请求，没有可用于计算占比的已评任务。</p>
-  {% else %}
-    <p>缺少完整的任务用量回执，保留未知。重新排版本身不消耗模型 token。</p>
+  {% if rows %}
+  <table>
+    <thead><tr><th>行为</th><th>观察要点</th><th>达成次数</th><th>得分</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr><td>{{ row.label }}</td><td>{{ row.description }}</td>
+        <td>{{ row.hits }} / {{ row.n }}</td><td>{{ row.score|num }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if F is none %}
+    <p class="obs">{{ "仅一项行为可评，暂无法计算 AI 使用能力得分。" if rows else "现有记录不足以评估协作行为。" }}</p>
   {% endif %}
 </section>
-<section class="detail">
-  <div>
-    <h2 class="f">F　协作行为<span>纳入 {{ included_habits }} / 8 项</span></h2>
-    <p class="hint">{{ "按行为命中率计分，可观察的各项等权平均。" if retro else "达标项的命中率等权平均，绿色分数为可纳入项。" }}</p>
-    <table>
-      <thead><tr><th>行为指标</th><th>命中 / 可判定</th><th>未知</th><th>得分</th></tr></thead>
-      <tbody>
-      {% for h in metrics.values() %}
-      <tr class="{{ 'missing' if not h.n else 'used' if h.included else '' }}">
-        <td>{{ h.label }}</td><td>{% if h.n %}{{ h.hits }} / {{ h.n }}{% else %}—{% endif %}</td>
-        <td>{{ h.unknown if h.unknown or h.n else '—' }}</td><td>{{ h.score|num }}</td>
-      </tr>
+<section class="block">
+  <div class="line">
+    <h2 class="c"><i>C</i>新增判断</h2>
+    {% if resolved %}<span class="caption">已评 {{ resolved }}{% if eligible is not none %} / {{ eligible }}{% endif %} 轮</span>{% endif %}
+  </div>
+  {% if points %}
+    <p class="obs">{{ "对照当时的方案" if retro else "对照 AI 的独立预测" }}，员工在 {{ resolved - empty_turns }} 轮讨论中补充了 <b>{{ points }} 条</b>判断。</p>
+    <div class="scale" aria-hidden="true">
+      {% for value, title, qty in groups %}<span class="grade{{ value }}" style="flex:{{ qty }}"></span>{% endfor %}
+    </div>
+    <div class="legend">
+      {% for value, title, qty in groups %}
+        <span><i class="grade{{ value }}"></i>{{ title }} <b>{{ qty }} 条</b></span>
       {% endfor %}
-      </tbody>
-    </table>
-    <p class="legend">每项至少 20 次可判定、覆盖率至少 80%。<br>达到门槛的有 {{ qualified_habits }} 项，常规合成至少需要 2 项。</p>
-  </div>
-  <div>
-    <h2 class="c">C　新增判断<span>{{ points }} 条判断</span></h2>
-    <p class="hint">
-      {% if retro %}回顾 {{ resolved }} 轮，其中 {{ empty_turns }} 轮没有新增判断。
-      {% elif not eligible %}没有可评的后续用户发言。
-      {% else %}已评 {{ resolved }} / {{ eligible }} 轮，其中 {{ empty_turns }} 轮没有新增判断。{% endif %}
-    </p>
-    <table class="hist">
-      <thead><tr><th>分值</th><th style="text-align:left">判断价值</th><th>占比</th><th>条数</th></tr></thead>
-      <tbody>
-      {% for value, desc in [(-1,"误导判断"),(0,"无实质增量"),(1,"有用的想法"),(2,"具体且有依据")] %}
-        {% set qty = distribution[value|string] %}
-        <tr><td>{{ '%+d'|format(value) if value else '0' }}</td><td>{{ desc }}</td>
-          <td><span class="bar"><i style="width:{{ 100*qty/points if points else 0 }}%"></i></span></td>
-          <td>{{ qty if resolved else '—' }}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    <div class="sub"><b>每轮判断均分</b><b>{{ '%.2f'|format(turn_mean) if turn_mean is not none else '—' }} / 2</b></div>
-    {% if retro and examples %}
-      {% for item in examples %}
-      <div class="ex"><span>{{ item.label }}</span><strong>{{ '%+d'|format(item.value) if item.value else 0 }}</strong></div>
-      {% endfor %}
-    {% elif mode == 'local' %}
-      <p class="hint">仅离线统计 F。导入同批次的对照结果，或在授权的网关上运行预测与判分，才能评估 C。</p>
-    {% elif mode == 'incomplete' %}
-      <p class="hint">本批存在未完成的对照或计费异常。先核查网关回执，再复核 C 和总分。</p>
-    {% else %}
-      <p class="hint">排除操作指令、历史已知内容和模型预测覆盖的部分。只对剩余判断计分。</p>
-    {% endif %}
-    <p class="legend">各轮先取均值，再按轮等权平均。已评但无新增记 0。均分乘 50，结果限定在 0 至 100。</p>
-  </div>
-</section>
-<section class="proof">
-  {% if retro %}
-    {% if metrics.say_what_you_need.n %}<p><b class="f">需求标准</b>在同一次任务说明中交代目标、限制和验收条件，三者齐全才算命中。</p>{% endif %}
-    {% if example_f %}<p><b class="f">行为实例</b>{{ example_f }}</p>{% endif %}
-    {% if prediction %}<p><b class="c">预测摘要</b>{{ prediction }}</p>{% endif %}
-    <p><b>证据限制</b>{{ comparison or "F 来自选取的片段标注，C 来自事后回放，缺少独立盲测。无法据此推断长期表现。" }}</p>
+    </div>
+  {% elif resolved %}
+    <p class="obs">已评轮次中未发现新增判断。</p>
+  {% elif mode == "incomplete" %}
+    <p class="obs">本次对照未完成，暂不计算贡献分和综合分。</p>
   {% else %}
-    <p><b>证据范围</b>只统计可见的协作行为和已判定的发言。中文识别和工具事件完整性需抽查。</p>
-    <p><b>本次调用</b>模型请求 {{ calls }} 次。缓存读取可能计费，token 占比不能直接折算为金额占比。</p>
+    <p class="obs">本期没有可用的 AI 对照结果。</p>
   {% endif %}
 </section>
-<section class="decision">
-  <h3>{{ "建议先验证评分稳定性，暂不用于定薪或排名" if S is not none else "建议先补齐证据，暂不用于定薪或排名" }}</h3>
-  {% if one_step_drop is not none and one_step_drop >= 0.05 %}
-  <p>将一条正向判断下调一级，总分最多下降 <strong>{{ one_step_drop|num }} 分</strong>，从 {{ S|num }} 降至 {{ (S-one_step_drop)|num }} 分。</p>
-  {% elif F is none %}
-  <p>本批可纳入的行为指标不足两项。应补采同类任务的完整记录，包括核验和发布事件。</p>
-  {% elif C is none %}
-  <p>尚无完整的认知贡献对照结果。请检查可评轮次、预算与模型回执。</p>
-  {% else %}
-  <p>先核对有分歧的判断及其证据，再检查权重变化对综合分的影响。</p>
+{% if examples or tip %}
+<section class="notes">
+  {% if examples %}
+    <div class="note"><b class="c">贡献实例</b>
+      <ul>{% for example in examples %}<li>{{ example }}</li>{% endfor %}</ul>
+    </div>
   {% endif %}
-  {% if projection %}
-  <p>试点时逐会话执行 5% 预算，记录实际用量与漏评轮次，再请独立评审盲评交付物，验证评分。</p>
-  {% else %}
-  <p>试点时固定模型和预算，随机抽取同类任务，由独立评审盲评交付物，检验分数与质量是否一致。</p>
-  {% endif %}
+  {% if tip %}<div class="note"><b class="f">改进建议</b><p>{{ tip }}</p></div>{% endif %}
 </section>
+{% endif %}
 <footer>
-  <div class="flex"><b>TiTL Eval　/　评分口径 v1</b><span>内部评估　　 1 / 1</span></div>
-  <p>F 参考 AI Fluency 2.1.0，C 采用 TiTL Delta 的语义差集。百分制换算和岗位权重均为项目试行规则。</p>
+  <div class="line">
+    <span>{{ "本次仅评估所选发言，不能代表长期表现。" if retro else "仅反映本期可观察的协作行为和判断。" }}</span>
+    {% if fresh_pct is not none %}<span>评价新增 Token 占原文 <strong>{{ fresh_pct|pct }}</strong></span>{% endif %}
+    <b>内部使用</b>
+  </div>
 </footer>
 </main>
 </body>

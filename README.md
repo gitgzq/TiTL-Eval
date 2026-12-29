@@ -38,6 +38,6 @@ python -m pip install .
 titl-report examples/scorecard.json --retrospective --profile engineering
 ```
 
-[一页报告](docs/scorecard.md)写入 `reports/`，列出各项得分、$F$、$C$ 和综合分 $S$，同时输出 JSON。任一维度缺分时，综合分留空。
+[一页报告](docs/scorecard.md)写入 `reports/`，展示可评的协作行为、个人新增判断和加权得分。任一维度缺分时暂不计算综合分。有实测数据时，页脚会列出评价新增 token 占原任务正文的比例。
 
-在线评价的新增 token 预算默认为原任务正文的 **5%**，不含缓存读取。报告依据[网关回执](docs/gateway.md)列出含缓存读取和扣除缓存读取的实际开销占比。无回执时标为未测。
+完整指标和用量明细通过 JSON 输出。接入公司系统见[网关指南](docs/gateway.md)。
