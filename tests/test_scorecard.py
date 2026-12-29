@@ -101,10 +101,10 @@ class ScorecardTests(TestCase):
             self.assertIn("未测", render(card))
             self.assertIsNone(card["projection"])
 
-    def test_annotated_trial_requires_explicit_input_and_reverses_profile(self):
+    def test_annotated_trial_requires_explicit_input_and_uses_default_profile(self):
         card = score(retrospective(replay()))
-        self.assertEqual((card["F"], card["C"], card["S"]), (100, 50, 69))
-        self.assertEqual((card["weight_F"], card["weight_C"]), (38, 62))
+        self.assertEqual((card["F"], card["C"], card["S"]), (100, 50, 75))
+        self.assertEqual((card["weight_F"], card["weight_C"]), (50, 50))
         self.assertEqual((card["qualified_habits"], card["included_habits"]), (0, 2))
         self.assertIsNone(card["metrics"]["rules"]["score"])
         self.assertIn("非盲测", render(card))
@@ -113,16 +113,29 @@ class ScorecardTests(TestCase):
         with self.assertRaises(ValueError):
             from_logs([replay()])
 
+    def test_department_weights_in_f_c_order(self):
+        batch = retrospective(replay())  # F = 100, C = 50
+        for key, wf, wc, total in [
+            ("research", 30, 70, 65),
+            ("engineering", 50, 50, 75),
+            ("admin", 70, 30, 85),
+            ("product", 40, 60, 70),
+            ("delivery", 60, 40, 80),
+        ]:
+            with self.subTest(profile=key):
+                card = score(batch, key)
+                self.assertEqual((card["weight_F"], card["weight_C"], card["S"]), (wf, wc, total))
+
     def test_turn_means_not_point_means_and_missing_not_zero(self):
         data = replay()
         data["observations"][0]["c"] = [point(2), point(2), point(-1)]
         data["observations"][1]["c"] = []
         data["observations"].append({"id": "unknown", "note": "no judgment", "f": {"rules": None}})
         card = score(retrospective(data), "research")
-        self.assertEqual((card["weight_F"], card["weight_C"]), (31, 69))
+        self.assertEqual((card["weight_F"], card["weight_C"]), (30, 70))
         self.assertEqual((card["resolved"], card["empty_turns"], card["points"]), (2, 1, 3))
-        self.assertEqual((card["C"], card["S"]), (25, 48.25))
-        self.assertAlmostEqual(card["one_step_drop"], 69 / 12)
+        self.assertEqual((card["C"], card["S"]), (25, 47.5))
+        self.assertAlmostEqual(card["one_step_drop"], 70 / 12)
         self.assertEqual(card["metrics"]["rules"]["unknown"], 1)
         self.assertEqual(card["distribution"], {"-1": 1, "0": 0, "1": 0, "2": 2})
 
@@ -132,7 +145,7 @@ class ScorecardTests(TestCase):
         self.assertIsNone(score(retrospective(data))["S"])
         data["observations"][1]["c"] = [point(-1)]
         card = score(retrospective(data))
-        self.assertEqual((card["C"], card["S"]), (0, 38))
+        self.assertEqual((card["C"], card["S"]), (0, 50))
         data["observations"][0]["f"] = {}
         self.assertIsNone(score(retrospective(data))["S"])
 
@@ -188,7 +201,7 @@ class ScorecardTests(TestCase):
                 str(out),
             ]
             self.assertEqual(main(args), 0)
-            self.assertEqual(json.loads(stream.getvalue())["S"], 69)
+            self.assertEqual(json.loads(stream.getvalue())["S"], 75)
             self.assertIn("&lt;script&gt;", out.read_text(encoding="utf-8"))
             with self.assertRaises(SystemExit):
                 main(args)
@@ -222,7 +235,7 @@ class ScorecardTests(TestCase):
         receipts = [{**saved, "session_id": s["id"]} for s in sessions]
         with patch.object(gateway, "settings", side_effect=AssertionError):
             reused = score(from_logs(sessions, saved=receipts), "research")
-        self.assertEqual((reused["F"], reused["C"], reused["S"]), (100, 50, 65.5))
+        self.assertEqual((reused["F"], reused["C"], reused["S"]), (100, 50, 65))
         self.assertEqual((reused["calls"], reused["resolved"]), (0, 20))
         self.assertEqual(reused["evaluation_usage"]["extra_tokens"], 20 * 528)
         self.assertEqual(

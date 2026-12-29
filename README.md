@@ -21,11 +21,11 @@ $$
 
 | 职能部门 | `--profile` | AI 使用能力 $F$ | 边际认知贡献 $C$ |
 | --- | --- | ---: | ---: |
-| 研发 | `research` | 31% | 69% |
-| 软件工程 | `engineering` | 38% | 62% |
-| 行政与支持 | `admin` | 50% | 50% |
-| 产品 | `product` | 38% | 62% |
-| 运维 | `delivery` | 36% | 64% |
+| 研发 | `research` | 30% | 70% |
+| 软件工程 | `engineering` | 50% | 50% |
+| 行政与支持 | `admin` | 70% | 30% |
+| 产品 | `product` | 40% | 60% |
+| 运维 | `delivery` | 60% | 40% |
 
 以上为试算值，尚未用实际绩效数据校准。部署前可在 [profiles.json](titl_eval/profiles.json) 中修改 `weights`，按 `[C, F]` 顺序填写两个非负整数，合计 100。
 
