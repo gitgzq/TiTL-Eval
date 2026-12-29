@@ -110,13 +110,21 @@ class ReviewTests(unittest.TestCase):
 
     def test_profiles_and_readme_match(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
+        table = text.split("## 职能权重", 1)[1].split("## ", 1)[0]
+        self.assertLess(table.index("AI 使用能力 $F$"), table.index("边际认知贡献 $C$"))
+        expected = []
+        for key in ("research", "engineering", "admin", "product", "delivery"):
+            profile = self.table[key]
+            wc, wf = profile.weights
+            expected.append(f"| {profile.label} | `{key}` | {wf}% | {wc}% |")
+        rows = [line for line in table.splitlines() if line.startswith("| ")][2:]
+        self.assertEqual(rows, expected)
+
+    def test_scorecard_weights_for_all_profiles(self):
         self.assertEqual(len(self.table), 12)
         batch = retrospective(read_json(ROOT / "examples/scorecard.json"))
-        self.assertLess(text.index("AI 使用能力 $"), text.index("边际认知贡献 $"))
         for key, p in self.table.items():
             wc, wf = p.weights
-            row = f"| {p.label} | `{key}` | {wf}% | {wc}% |"
-            self.assertIn(row, text)
             card = score(batch, key)
             self.assertEqual((card["weight_F"], card["weight_C"]), (wf, wc))
             self.assertAlmostEqual(card["S"], wf + wc / 2)
