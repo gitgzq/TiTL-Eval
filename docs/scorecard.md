@@ -81,3 +81,7 @@ titl-report local/tasks.jsonl --profile research --run -o reports/pilot.pdf
 回顾模式在至少两项行为有可判定记录时即可试算 F。页面标明“回顾试算”，后台保留按常规标准达标的项数。回顾试算不能与常规结果混排。
 
 可用 `highlight: true` 选取判断标签，默认取前三条，计分不受选择影响。页面在选出的最多三条中优先展示分值较高的两条正向实例，请事先脱敏。完整分布仍覆盖所有已评判断。对照摘要 `prediction`、行为实例 `example_f` 和证据限制 `comparison` 仅保存在 JSON 中。`note` 不会输出。正常网关报告不打印原话、命令、会话 ID 或模型输出。原始输入、回执和个人报告分别保存在本地受控位置，仓库只存放模拟示例。
+
+## 保留复核依据
+
+从 0.9.0 起，报告 JSON 的 `review_basis` 记录评分规则版本、原始批次和逐轮回执的指纹。请将标准输出 JSON 与原始输入分别归档。使用 `--delta` 时保留原回执，使用 `--run` 时可加 `--save-delta local/receipts.jsonl` 将本次成功评价的逐轮回执另存为新文件。回执含对话原文片段。详见[员工复核](appeal.md)。

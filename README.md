@@ -59,3 +59,13 @@ titl-report examples/scorecard.json --retrospective --profile engineering
 [一页报告](docs/scorecard.md)写入 `reports/`，展示可评的协作行为、个人新增判断和加权得分。任一维度缺分时暂不计算综合分。有实测数据时，页脚会列出评价新增 token 占原任务正文的比例。
 
 完整指标和用量明细通过 JSON 输出。接入公司系统见[网关指南](docs/gateway.md)。
+
+## 员工如何复核评价
+
+员工可以指出一项具体贡献。`titl-appeal` 在本地查找原话和前后文，生成带一句话摘要的 [Markdown 复核单](examples/appeal.md)。例如，员工提醒 AI 合同有最低收费，原判已经计入这条判断，就不会重复加分。
+
+```sh
+titl-appeal examples/local.json --claim '我指出合同 A 约定最低收费 100 元' --delta examples/appeal-delta.json
+```
+
+带上原报告 JSON 可[核对具体分项](docs/appeal.md)。复核不调用模型，不改权重，也不覆盖原报告。

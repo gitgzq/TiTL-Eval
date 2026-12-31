@@ -1,7 +1,9 @@
 """One person, one period. Combine AI Fluency evidence and turn-level Delta judgments."""
 
 import argparse
+import hashlib
 import json
+import os
 import shutil
 from collections import Counter
 from datetime import UTC, datetime
@@ -119,7 +121,32 @@ def _usage(rows):
     )
 
 
-def retrospective(raw):
+def _review_basis(records, saved=None):
+    """Bind the JSON report to ordered inputs without embedding IDs or transcripts."""
+
+    def digest(rows):
+        h = hashlib.sha256()
+        for row in rows:
+            h.update(json.dumps(row, sort_keys=True, allow_nan=False).encode("ascii"))
+            h.update(b"\n")
+        return h.hexdigest()
+
+    return {
+        "rules": f"scorecard/1+fluency/{fluency.VERSION}+{delta.VERSION}",
+        "source_sha256": digest(records),
+        "delta_sha256": digest(saved) if saved is not None else None,
+    }
+
+
+def write_private(path, text):
+    """Create, never replace, an evidence file. Honor more restrictive process settings."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+        stream.write(text)
+
+
+def retrospective(raw, *, project=True):
     replay = Replay.model_validate(raw)
     if replay.profile not in profiles():
         raise ValueError("Unknown department")
@@ -137,6 +164,7 @@ def retrospective(raw):
     selected = [p for p in points if p.highlight] or points
     return dict(
         mode="retrospective",
+        review_basis=_review_basis([raw]),
         calls=0,
         fresh_tokens=0,
         total_tokens=0,
@@ -152,7 +180,7 @@ def retrospective(raw):
         comparison=replay.comparison,
         examples=[p.model_dump(exclude={"highlight"}) for p in selected[:3]],
         evaluation_usage=_usage([]),
-        projection=_projection(replay, len(turns)),
+        projection=_projection(replay, len(turns)) if project else None,
     )
 
 
@@ -220,7 +248,11 @@ def _verified_turns(session, result):
     return turns
 
 
-def from_logs(records, *, saved=None, run=False, budget_tokens=None):
+def from_logs(records, *, saved=None, run=False, budget_tokens=None, save_delta=None):
+    if save_delta is not None and not run:
+        raise ValueError("Only live runs can archive new receipts")
+    records = list(records)
+    saved = list(saved) if saved is not None else None
     if not records or (run and saved is not None):
         raise ValueError("Expected one nonempty input batch and one evaluation mode")
     episodes, sessions = [], {}
@@ -276,6 +308,9 @@ def from_logs(records, *, saved=None, run=False, budget_tokens=None):
         if seen != sessions.keys():
             raise ValueError("Missing Delta session")
         batch["evaluation_usage"] = _usage(saved)
+        if save_delta is not None:
+            write_private(save_delta, sink.getvalue())
+    batch["review_basis"] = _review_basis(records, saved)
     return batch
 
 
@@ -459,6 +494,7 @@ def main(argv=None):
     mode.add_argument("--delta", type=Path, help="复用同批 titl-delta JSON 或 JSONL")
     mode.add_argument("--run", action="store_true", help="向已配置的模型网关发送对话计算 C")
     mode.add_argument("--retrospective", action="store_true", help="只读取回顾标注，明确标示非盲测")
+    p.add_argument("--save-delta", type=Path, help="仅 --run 可用，另存含引文的复核回执 .jsonl")
     p.add_argument(
         "--profile", choices=profiles().keys(), help="默认通用，回顾模式优先读取标注文件"
     )
@@ -470,6 +506,10 @@ def main(argv=None):
     out = args.output or Path("reports") / datetime.now(UTC).strftime("TiTL-%Y%m%d-%H%M%S-%f.html")
     if args.budget_tokens is not None and (not args.run or args.budget_tokens < 0):
         p.error("--budget-tokens 仅配合 --run 使用，且须非负")
+    if args.save_delta is not None and (
+        not args.run or args.save_delta.suffix.lower() != ".jsonl" or args.save_delta.exists()
+    ):
+        p.error("--save-delta 仅配合 --run 使用，请指定新 .jsonl 文件")
     if out.suffix.lower() not in {".pdf", ".html"} or out.exists():
         p.error("请指定尚不存在的 .html 或 .pdf 路径")
     try:
@@ -486,6 +526,7 @@ def main(argv=None):
                 saved=_rows(args.delta) if args.delta else None,
                 run=args.run,
                 budget_tokens=args.budget_tokens,
+                save_delta=args.save_delta,
             )
         card = {**score(batch, args.profile), "label": label, "period": period}
         html = render(card)

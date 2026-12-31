@@ -1,0 +1,35 @@
+{
+  "synthetic": true,
+  "session_id": "Q01",
+  "engine": "delta",
+  "status": "ok",
+  "plan": {
+    "engines": {
+      "delta": {
+        "version": "titl/delta/v1",
+        "coverage": {
+          "seed_id": "u1",
+          "eligible_turns": 1,
+          "selected_ids": ["u2"],
+          "omitted_ids": []
+        }
+      }
+    }
+  },
+  "delta": {
+    "stop_reason": null,
+    "eligible_turns": 1,
+    "resolved_turns": 1,
+    "turns": [
+      {
+        "message_id": "u2",
+        "status": "ok",
+        "prediction": "先检查是否漏算了运费。",
+        "new": [
+          {"quote": "合同 A 约定最低收费 100 元", "value": 2, "reason": "指明了合同条款和金额"}
+        ],
+        "excluded": [{"quote": "请重新计算", "kind": "op"}]
+      }
+    ]
+  }
+}

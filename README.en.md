@@ -61,3 +61,13 @@ The command writes an HTML report to `reports/` and prints JSON to standard outp
 The image above is an English translation. The built-in report template and detailed guides are in Chinese.
 
 [AI fluency](docs/fluency.md) · [Marginal cognitive contribution](docs/delta.md) · [Reports and token accounting](docs/scorecard.md) · [Gateway integration](docs/gateway.md)
+
+## How workers can challenge a review
+
+Describe a contribution in your own words. `titl-appeal` searches the supplied conversations locally and exports a [Markdown brief](examples/appeal.md) with a one-sentence summary and the surrounding messages. If the original review already credited the contribution, it receives no additional weight.
+
+```sh
+titl-appeal examples/fluency.json --claim 'I proposed a limit of 3 retries'
+```
+
+Add `--report` with the original `titl-report` JSON and `--delta` with the original turn receipts, if used, to [check the reported figures](docs/appeal.md). The command makes no model calls and leaves the report unchanged.
