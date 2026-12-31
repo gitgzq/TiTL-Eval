@@ -6,7 +6,9 @@
 
 # TiTL Eval · Human contributions to AI-assisted work
 
-When one person with AI can do work that once took a team, a single reviewer may have more say in who gets the next opportunity. We built TiTL Eval to make overlooked contributions visible and leave less room for favoritism. **People should be able to check the evidence behind their evaluation, add context, and challenge the conclusion.**
+**Use AI to keep reviewers’ power in check and make workers’ contributions more visible.**
+
+When one person with AI can do work that once took a team, a single reviewer may have more say in who gets the next opportunity. To guard against favoritism, workers should have the right to review the evidence, add context, and challenge the outcome, including any score assigned by AI.
 
 TiTL Eval turns an employee’s interactions with AI into a one-page report. It scores **how well the employee uses AI** and **what the employee adds**, then combines the two scores using weights set by the team.
 
