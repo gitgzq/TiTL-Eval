@@ -6,12 +6,16 @@
 
 # TiTL Eval · Human contributions to AI-assisted work
 
+When one person with AI can do work that once took a team, a single reviewer may have more say in who gets the next opportunity. We built TiTL Eval to make overlooked contributions visible and leave less room for favoritism. **People should be able to check the evidence behind their evaluation, add context, and challenge the conclusion.**
+
 TiTL Eval turns an employee’s interactions with AI into a one-page report. It scores **how well the employee uses AI** and **what the employee adds**, then combines the two scores using weights set by the team.
 
 | Dimension | What it measures | Method |
 | --- | --- | --- |
 | AI fluency $F$ | How clearly the employee defines tasks, delegates work, checks results, and corrects mistakes. | Uses the open-source scoring rules from Felipe Guarín’s [AI Fluency 2.1.0](https://github.com/Feloguarin/ai-fluency/tree/f9cf06eb278db763fa4065bb38c661ba624c0674). |
 | Marginal cognitive contribution $C$ | What useful judgments the employee adds beyond the AI’s independently predicted next step, given the same context and budget. | Inspired by Brian Andrew Digate’s [patent application on counterfactual attribution](https://patents.google.com/patent/US20260332437A1/en). TiTL predicts the next step and filters out overlapping ideas. |
+
+> Preparing with another AI tool is part of the work, much like using AI to organize your thoughts before a meeting. The contribution score measures what someone brought to this exchange. The conversation alone cannot establish who first had the idea.
 
 ## Role weights
 
