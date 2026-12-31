@@ -69,3 +69,9 @@ titl-appeal examples/local.json --claim '我指出合同 A 约定最低收费 10
 ```
 
 带上原报告 JSON 可[核对具体分项](docs/appeal.md)。复核不调用模型，不改权重，也不覆盖原报告。
+
+## 按权限接入工作记录
+
+`titl-channels` 默认只启用人机对话，读取仍需授权。公司可按读取人、员工、具体会议或频道、时间段分别开放 Zoom 文本纪要、Slack 和邮件。汇总权限只展示统计，摘录权限可查看证据出处。外部记录供复核，不改变 F、C 或总分。
+
+[试用模拟接口](docs/channels.md) · [主管看到的汇总](examples/channels-summary.md) · [获授权的复核人看到的会议摘录](examples/zoom-review.md)

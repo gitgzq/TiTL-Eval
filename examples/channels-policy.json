@@ -1,0 +1,28 @@
+{
+  "tenant": "demo",
+  "enabled": ["ai", "zoom", "slack", "email"],
+  "profiles": {"worker-17": "research"},
+  "grants": [
+    {
+      "reader": "lead",
+      "subject": "worker-17",
+      "start": "2026-12-01T00:00:00+08:00",
+      "end": "2027-01-01T00:00:00+08:00",
+      "view": "summary",
+      "sources": [
+        {"channel": "ai", "resource": "quote-assistant"},
+        {"channel": "zoom", "resource": "meeting-42"},
+        {"channel": "slack", "resource": "billing-project"},
+        {"channel": "email", "resource": "billing-thread"}
+      ]
+    },
+    {
+      "reader": "reviewer",
+      "subject": "worker-17",
+      "start": "2026-12-15T00:00:00+08:00",
+      "end": "2026-12-16T00:00:00+08:00",
+      "view": "evidence",
+      "sources": [{"channel": "zoom", "resource": "meeting-42"}]
+    }
+  ]
+}

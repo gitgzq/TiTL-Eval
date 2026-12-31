@@ -1,0 +1,25 @@
+{
+  "tenant": "demo",
+  "records": [
+    {
+      "channel": "ai", "resource": "quote-assistant", "subject": "worker-17",
+      "at": "2026-12-15T09:00:00+08:00", "id": "Q01",
+      "file": "local.json", "delta_file": "appeal-delta.json"
+    },
+    {
+      "channel": "zoom", "resource": "meeting-42", "subject": "worker-17",
+      "at": "2026-12-15T10:00:00+08:00", "id": "minutes-42",
+      "file": "zoom-minutes.txt"
+    },
+    {
+      "channel": "slack", "resource": "billing-project", "subject": "worker-17",
+      "at": "2026-12-15T11:00:00+08:00", "id": "post-45",
+      "file": "slack-message.txt"
+    },
+    {
+      "channel": "email", "resource": "billing-thread", "subject": "worker-17",
+      "at": "2026-12-15T16:00:00+08:00", "id": "mail-49",
+      "file": "email-body.txt"
+    }
+  ]
+}

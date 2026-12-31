@@ -71,3 +71,9 @@ titl-appeal examples/fluency.json --claim 'I proposed a limit of 3 retries'
 ```
 
 Add `--report` with the original `titl-report` JSON and `--delta` with the original turn receipts, if used, to [check the reported figures](docs/appeal.md). The command makes no model calls and leaves the report unchanged.
+
+## Control access to work records
+
+`titl-channels` enables only AI conversations by default and requires an explicit grant. IT can grant access to Zoom meeting summaries, Slack messages and email by reader, employee, resource and time window. Summary access shows counts. Evidence access can include source excerpts and line numbers. External records never change F, C or the overall score.
+
+[Integration and demo](docs/channels.md) · [Manager summary](examples/channels-summary.md) · [Authorized meeting excerpts](examples/zoom-review.md)
